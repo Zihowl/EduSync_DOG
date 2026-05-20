@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.dimensionResource
+import dev.zihowl.dog.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -185,7 +187,7 @@ private fun NotificationCard(notification: Notification) {
             containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
-        Row(modifier = Modifier.padding(14.dp)) {
+        Row(modifier = Modifier.padding(dimensionResource(R.dimen.card_padding))) {
             Box(
                 modifier = Modifier
                     .size(10.dp)

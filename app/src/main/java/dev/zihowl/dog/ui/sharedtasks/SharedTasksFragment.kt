@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.res.dimensionResource
+import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.SharedTaskInbox
 import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.data.remote.displayIdentity
@@ -175,7 +177,7 @@ private fun InboxCard(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(dimensionResource(R.dimen.card_padding))) {
             Text(
                 text = item.titlePreview.ifBlank { "Tarea compartida" },
                 style = MaterialTheme.typography.titleSmall,
@@ -220,7 +222,7 @@ private fun OutboxCard(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(dimensionResource(R.dimen.card_padding))) {
             Text(
                 text = item.titlePreview.ifBlank { "Tarea compartida" },
                 style = MaterialTheme.typography.titleSmall,

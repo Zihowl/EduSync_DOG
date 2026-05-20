@@ -19,4 +19,10 @@
     <dimen name="card_corner_small">12dp</dimen>
     <dimen name="card_corner_medium">16dp</dimen>
     <dimen name="card_corner_large">24dp</dimen>
+
+    <!-- Card compact spacing -->
+    <dimen name="card_padding">12dp</dimen>
+    <dimen name="card_margin_horizontal">12dp</dimen>
+    <dimen name="card_margin_vertical">4dp</dimen>
+    <dimen name="card_text_spacing">2dp</dimen>
 </resources>

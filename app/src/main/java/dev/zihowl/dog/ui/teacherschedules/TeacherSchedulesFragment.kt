@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.res.dimensionResource
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.CatalogClient
 
@@ -185,7 +186,7 @@ private fun TeacherCard(
             containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(dimensionResource(R.dimen.card_padding))) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

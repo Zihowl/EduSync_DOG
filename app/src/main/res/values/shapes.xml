@@ -22,7 +22,7 @@
         <item name="strokeWidth">@dimen/card_stroke</item>
         <item name="cardElevation">@dimen/card_elevation</item>
         <item name="shapeAppearance">?attr/shapeAppearanceMediumComponent</item>
-        <item name="contentPadding">@dimen/space_md</item>
+        <item name="contentPadding">@dimen/card_padding</item>
     </style>
 
     <!-- Toolbar style: flat surface -->
