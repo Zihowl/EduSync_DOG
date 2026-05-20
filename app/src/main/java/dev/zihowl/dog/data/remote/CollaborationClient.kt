@@ -1,8 +1,11 @@
 package dev.zihowl.dog.data.remote
 
+import android.util.Log
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val TAG = "CollaborationClient"
 
 /**
  * Identidad mostrable de un usuario: su nombre si lo tiene (docentes) o su
@@ -85,11 +88,24 @@ class CollaborationClient(
         if (groupId != null && groupId > 0) input.put("groupId", groupId)
         if (subgroupId != null && subgroupId > 0) input.put("subgroupId", subgroupId)
         val variables = JSONObject().put("i", input)
+        Log.d(TAG, "setAcademicProfile -> groupId=$groupId subgroupId=$subgroupId url=$baseUrl")
         return runCatching {
             GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
         }.fold(
-            onSuccess = { it.firstErrorMessage() == null },
-            onFailure = { false }
+            onSuccess = { resp ->
+                val err = resp.firstErrorMessage()
+                if (err != null) {
+                    Log.w(TAG, "setAcademicProfile server error: $err")
+                    false
+                } else {
+                    Log.d(TAG, "setAcademicProfile OK")
+                    true
+                }
+            },
+            onFailure = { t ->
+                Log.w(TAG, "setAcademicProfile failed: ${t.message}", t)
+                false
+            }
         )
     }
 

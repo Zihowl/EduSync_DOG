@@ -475,6 +475,15 @@ class MainActivity : AppCompatActivity(),
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Reintenta publicar el perfil académico: cubre el caso del usuario
+        // que ya tenía la selección guardada localmente pero nunca llegó al
+        // servidor (offline, error transitorio, o versión previa que no
+        // publicaba). El servidor hace upsert, así que es idempotente.
+        publishAcademicProfile()
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.main_menu, menu)
         return true
@@ -680,6 +689,11 @@ class MainActivity : AppCompatActivity(),
      */
     private fun publishAcademicProfile() {
         if (sessionManager.isGuestMode) return
+        val groupId = sessionManager.selectedGroupId
+        val subgroupId = sessionManager.selectedSubgroupId
+        // Sin selección no publicamos: una mutación vacía sobrescribiría el
+        // perfil existente con NULL en el servidor (ver upsert con COALESCE).
+        if (groupId <= 0 || subgroupId <= 0) return
         val baseUrl = sessionManager.serverBaseUrl ?: return
         val token = sessionManager.accessToken ?: return
         if (token.isBlank()) return
@@ -687,8 +701,8 @@ class MainActivity : AppCompatActivity(),
             dev.zihowl.dog.data.remote.CollaborationClient().setAcademicProfile(
                 baseUrl,
                 token,
-                sessionManager.selectedGroupId,
-                sessionManager.selectedSubgroupId
+                groupId,
+                subgroupId
             )
         }
     }

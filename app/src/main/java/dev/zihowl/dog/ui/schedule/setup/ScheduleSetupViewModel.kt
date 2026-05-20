@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dev.zihowl.dog.DogApplication
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.CatalogClient
+import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.data.repository.DogRepository
 import dev.zihowl.dog.data.repository.OfficialScheduleSyncer
 import dev.zihowl.dog.data.repository.ScheduleConfig
@@ -221,6 +222,19 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
             session.selectedSubgroupId = selectedSubgroupId
             session.scheduleConfigJson = config.toJson()
             savedConfig = config
+
+            // Publicar el perfil académico para que la colaboración (RQNF-APP-43)
+            // pueda descubrir a los compañeros del mismo grupo/subgrupo.
+            val baseUrl = session.serverBaseUrl
+            val token = session.accessToken
+            if (!session.isGuestMode && !baseUrl.isNullOrBlank() && !token.isNullOrBlank()) {
+                CollaborationClient().setAcademicProfile(
+                    baseUrl,
+                    token,
+                    selectedGroupId,
+                    selectedSubgroupId
+                )
+            }
 
             when (val r = syncer.syncForStudent()) {
                 is OfficialScheduleSyncer.Result.Success -> {
