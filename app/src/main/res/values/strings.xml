@@ -36,7 +36,7 @@
 
     <string name="hint_subject_name">Nombre de la materia *</string>
     <string name="label_schedule">Horario</string>
-    <string name="action_add_schedule_block">+ Añadir bloque de horario</string>
+    <string name="action_add_schedule_block">Añadir bloque de horario</string>
 
     <string name="dialog_title_new_task">Nueva Tarea</string>
     <string name="hint_task_title">Título de la tarea *</string>
