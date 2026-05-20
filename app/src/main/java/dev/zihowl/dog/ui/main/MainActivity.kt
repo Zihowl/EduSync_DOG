@@ -535,6 +535,7 @@ class MainActivity : AppCompatActivity(),
                 return true
             }
             R.id.nav_share_task -> {
+                if (sessionManager.role == SessionManager.ROLE_DOCENTE) return true
                 showSharedTasksFragment()
                 return true
             }
@@ -728,10 +729,10 @@ class MainActivity : AppCompatActivity(),
                 it.isVisible = true
                 it.isEnabled = true
             }
-            // Colaboración de tareas: alumnos y docentes con sesión (RQF-APP-45/46/47).
+            // Colaboración de tareas: solo alumnos. Los docentes no acceden al módulo.
             navigationView.menu.findItem(R.id.nav_share_task)?.let {
-                it.isVisible = true
-                it.isEnabled = true
+                it.isVisible = sessionManager.role != SessionManager.ROLE_DOCENTE
+                it.isEnabled = it.isVisible
             }
         }
     }
