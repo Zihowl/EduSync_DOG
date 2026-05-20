@@ -1,21 +1,55 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Reglas de R8 para DOG.
+# Objetivo: ofuscar el código de la app (incluida la lógica criptográfica
+# y de colaboración) sin romper los frameworks que resuelven clases por
+# reflexión o por nombre (Room, SQLCipher, WorkManager, etc.).
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# --- Stack traces legibles en crash reports ---
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# --- Kotlin / Coroutines ---
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class kotlin.Metadata { *; }
+-dontwarn kotlinx.coroutines.**
+-keepclassmembers class kotlinx.coroutines.** { volatile <fields>; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# --- Room: entidades, DAOs y la BD generada usan reflexión ---
+-keep class androidx.room.** { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keep @androidx.room.Database class * { *; }
+-keepclassmembers class * {
+    @androidx.room.* <methods>;
+    @androidx.room.* <fields>;
+}
+# Entidades de DOG (Room accede a sus campos por nombre)
+-keep class dev.zihowl.dog.data.model.** { *; }
+
+# --- SQLCipher (JNI por FQN) ---
+-keep class net.sqlcipher.** { *; }
+-keep class net.zetetic.** { *; }
+-dontwarn net.sqlcipher.**
+-dontwarn net.zetetic.**
+
+# --- OkHttp / Okio ---
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
+
+# --- AndroidX Security Crypto ---
+-keep class androidx.security.crypto.** { *; }
+
+# --- WorkManager: Workers instanciados por nombre de clase ---
+-keep class * extends androidx.work.Worker
+-keep class * extends androidx.work.CoroutineWorker
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# --- Compose ---
+-dontwarn androidx.compose.**
+
+# Nota: NO se exime dev.zihowl.dog.** completo. El código sensible
+# (SharedTaskCodec, BackupClient, lógica de cripto) debe ofuscarse
+# porque solo es referenciado por nombre dentro de la propia app.
