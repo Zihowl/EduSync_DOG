@@ -10,25 +10,33 @@ import dev.zihowl.dog.data.model.Note
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL")
     fun getAll(): LiveData<List<Note>>
 
-    @Query("SELECT * FROM notes")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL")
     fun getAllList(): List<Note>
 
-    @Query("SELECT * FROM notes WHERE id = :id")
+    @Query("SELECT * FROM notes WHERE id = :id AND deletedAt IS NULL")
     fun getById(id: Int): Note?
 
-    @Query("SELECT * FROM notes WHERE subjectName = :subjectName")
+    @Query("SELECT * FROM notes WHERE subjectName = :subjectName AND deletedAt IS NULL")
     fun getBySubjectName(subjectName: String): List<Note>
 
-    @Query("SELECT * FROM notes WHERE owner = :owner")
+    @Query("SELECT * FROM notes WHERE owner = :owner AND deletedAt IS NULL")
     fun getAllForOwner(owner: String): List<Note>
 
-    @Query("SELECT * FROM notes WHERE owner = :owner")
+    @Query("SELECT * FROM notes WHERE owner = :owner AND deletedAt IS NULL")
     fun getAllForOwnerLive(owner: String): LiveData<List<Note>>
 
-    @Query("SELECT COUNT(*) FROM notes WHERE owner = :owner")
+    /** Incluye tombstones: solo para serializar el respaldo y propagar borrados. */
+    @Query("SELECT * FROM notes WHERE owner = :owner")
+    fun getAllForOwnerIncludingDeleted(owner: String): List<Note>
+
+    /** Búsqueda por la identidad estable de fusión (LWW). */
+    @Query("SELECT * FROM notes WHERE uuid = :uuid LIMIT 1")
+    fun getByUuid(uuid: String): Note?
+
+    @Query("SELECT COUNT(*) FROM notes WHERE owner = :owner AND deletedAt IS NULL")
     fun countForOwner(owner: String): Int
 
     @Query("DELETE FROM notes WHERE owner = :owner")

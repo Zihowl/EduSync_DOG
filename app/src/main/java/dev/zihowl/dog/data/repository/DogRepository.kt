@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.UUID
 
 class DogRepository(
     private val subjectDao: SubjectDao,
@@ -57,6 +58,8 @@ class DogRepository(
     }
 
     fun currentActiveOwner(): String = activeOwner.value ?: ""
+
+    private fun now() = System.currentTimeMillis()
 
     private fun enc(value: String?): String? {
         if (value.isNullOrEmpty()) return value
@@ -110,7 +113,9 @@ class DogRepository(
                         name = name,
                         professorName = professorName,
                         schedule = schedule,
-                        owner = owner
+                        owner = owner,
+                        uuid = UUID.randomUUID().toString(),
+                        updatedAt = now()
                     )
                 )
                 true
@@ -124,23 +129,46 @@ class DogRepository(
             val updated = subject.copy(
                 name = newName,
                 professorName = newProfessorName,
-                schedule = newSchedule
+                schedule = newSchedule,
+                uuid = subject.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
             )
             subjectDao.update(updated)
             if (oldName != newName) {
                 taskDao.getBySubjectName(oldName).forEach { task ->
-                    taskDao.update(task.copy(subjectName = newName))
+                    taskDao.update(task.copy(subjectName = newName, updatedAt = now()))
                 }
                 noteDao.getBySubjectName(oldName).forEach { note ->
-                    noteDao.update(note.copy(subjectName = newName))
+                    noteDao.update(note.copy(subjectName = newName, updatedAt = now()))
                 }
             }
         }
     }
 
+    /**
+     * Borra una materia. Las materias oficiales se eliminan físicamente (se
+     * regeneran del catálogo); las manuales se marcan como tombstone para que
+     * el borrado se propague vía respaldo (LWW).
+     */
+    private fun softDeleteSubject(subject: Subject) {
+        if (subject.isOfficial) {
+            subjectDao.delete(subject)
+        } else {
+            subjectDao.update(subject.copy(deletedAt = now(), updatedAt = now()))
+        }
+    }
+
+    private fun softDeleteTasks(tasks: List<Task>) {
+        tasks.forEach { taskDao.update(it.copy(deletedAt = now(), updatedAt = now())) }
+    }
+
+    private fun softDeleteNotes(notes: List<Note>) {
+        notes.forEach { noteDao.update(it.copy(deletedAt = now(), updatedAt = now())) }
+    }
+
     suspend fun deleteSubjects(subjects: List<Subject>) {
         withContext(Dispatchers.IO) {
-            subjects.forEach { subjectDao.delete(it) }
+            subjects.forEach { softDeleteSubject(it) }
         }
     }
 
@@ -148,23 +176,21 @@ class DogRepository(
         withContext(Dispatchers.IO) {
             val subject = subjectDao.getById(subjectId) ?: return@withContext
             taskDao.getBySubjectName(subject.name).forEach { task ->
-                taskDao.update(task.copy(subjectName = null))
+                taskDao.update(task.copy(subjectName = null, updatedAt = now()))
             }
             noteDao.getBySubjectName(subject.name).forEach { note ->
-                noteDao.update(note.copy(subjectName = null))
+                noteDao.update(note.copy(subjectName = null, updatedAt = now()))
             }
-            subjectDao.delete(subject)
+            softDeleteSubject(subject)
         }
     }
 
     suspend fun deleteSubjectWithContent(subjectId: Int) {
         withContext(Dispatchers.IO) {
             val subject = subjectDao.getById(subjectId) ?: return@withContext
-            val tasks = taskDao.getBySubjectName(subject.name)
-            if (tasks.isNotEmpty()) taskDao.deleteAll(tasks)
-            val notes = noteDao.getBySubjectName(subject.name)
-            if (notes.isNotEmpty()) noteDao.deleteAll(notes)
-            subjectDao.delete(subject)
+            softDeleteTasks(taskDao.getBySubjectName(subject.name))
+            softDeleteNotes(noteDao.getBySubjectName(subject.name))
+            softDeleteSubject(subject)
         }
     }
 
@@ -173,12 +199,12 @@ class DogRepository(
             subjectIds.forEach { subjectId ->
                 val subject = subjectDao.getById(subjectId) ?: return@forEach
                 taskDao.getBySubjectName(subject.name).forEach { task ->
-                    taskDao.update(task.copy(subjectName = null))
+                    taskDao.update(task.copy(subjectName = null, updatedAt = now()))
                 }
                 noteDao.getBySubjectName(subject.name).forEach { note ->
-                    noteDao.update(note.copy(subjectName = null))
+                    noteDao.update(note.copy(subjectName = null, updatedAt = now()))
                 }
-                subjectDao.delete(subject)
+                softDeleteSubject(subject)
             }
         }
     }
@@ -187,11 +213,9 @@ class DogRepository(
         withContext(Dispatchers.IO) {
             subjectIds.forEach { subjectId ->
                 val subject = subjectDao.getById(subjectId) ?: return@forEach
-                val tasks = taskDao.getBySubjectName(subject.name)
-                if (tasks.isNotEmpty()) taskDao.deleteAll(tasks)
-                val notes = noteDao.getBySubjectName(subject.name)
-                if (notes.isNotEmpty()) noteDao.deleteAll(notes)
-                subjectDao.delete(subject)
+                softDeleteTasks(taskDao.getBySubjectName(subject.name))
+                softDeleteNotes(noteDao.getBySubjectName(subject.name))
+                softDeleteSubject(subject)
             }
         }
     }
@@ -282,23 +306,34 @@ class DogRepository(
 
     suspend fun addTask(task: Task) {
         withContext(Dispatchers.IO) {
-            val rowId = taskDao.insert(task)
-            val saved = if (task.id == 0) task.copy(id = rowId.toInt()) else task
+            val stamped = task.copy(
+                uuid = task.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
+            )
+            val rowId = taskDao.insert(stamped)
+            val saved = if (stamped.id == 0) stamped.copy(id = rowId.toInt()) else stamped
             enqueueTask(saved, SyncQueueItem.OP_INSERT)
         }
     }
 
     suspend fun updateTask(task: Task) {
         withContext(Dispatchers.IO) {
-            taskDao.update(task)
-            enqueueTask(task, SyncQueueItem.OP_UPDATE)
+            val stamped = task.copy(
+                uuid = task.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
+            )
+            taskDao.update(stamped)
+            enqueueTask(stamped, SyncQueueItem.OP_UPDATE)
         }
     }
 
     suspend fun deleteTasks(tasks: List<Task>) {
         withContext(Dispatchers.IO) {
-            taskDao.deleteAll(tasks)
-            tasks.forEach { enqueueTask(it, SyncQueueItem.OP_DELETE) }
+            tasks.forEach { task ->
+                val tombstone = task.copy(deletedAt = now(), updatedAt = now())
+                taskDao.update(tombstone)
+                enqueueTask(tombstone, SyncQueueItem.OP_DELETE)
+            }
         }
     }
 
@@ -314,23 +349,34 @@ class DogRepository(
 
     suspend fun addNote(note: Note) {
         withContext(Dispatchers.IO) {
-            val rowId = noteDao.insert(note)
-            val saved = if (note.id == 0) note.copy(id = rowId.toInt()) else note
+            val stamped = note.copy(
+                uuid = note.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
+            )
+            val rowId = noteDao.insert(stamped)
+            val saved = if (stamped.id == 0) stamped.copy(id = rowId.toInt()) else stamped
             enqueueNote(saved, SyncQueueItem.OP_INSERT)
         }
     }
 
     suspend fun updateNote(note: Note) {
         withContext(Dispatchers.IO) {
-            noteDao.update(note)
-            enqueueNote(note, SyncQueueItem.OP_UPDATE)
+            val stamped = note.copy(
+                uuid = note.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
+            )
+            noteDao.update(stamped)
+            enqueueNote(stamped, SyncQueueItem.OP_UPDATE)
         }
     }
 
     suspend fun deleteNotes(notes: List<Note>) {
         withContext(Dispatchers.IO) {
-            noteDao.deleteAll(notes)
-            notes.forEach { enqueueNote(it, SyncQueueItem.OP_DELETE) }
+            notes.forEach { note ->
+                val tombstone = note.copy(deletedAt = now(), updatedAt = now())
+                noteDao.update(tombstone)
+                enqueueNote(tombstone, SyncQueueItem.OP_DELETE)
+            }
         }
     }
 
@@ -389,23 +435,34 @@ class DogRepository(
 
     suspend fun addManualEvent(event: ManualEvent) {
         withContext(Dispatchers.IO) {
-            val rowId = manualEventDao.insert(event)
-            val saved = if (event.id == 0) event.copy(id = rowId.toInt()) else event
+            val stamped = event.copy(
+                uuid = event.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
+            )
+            val rowId = manualEventDao.insert(stamped)
+            val saved = if (stamped.id == 0) stamped.copy(id = rowId.toInt()) else stamped
             enqueueManualEvent(saved, SyncQueueItem.OP_INSERT)
         }
     }
 
     suspend fun updateManualEvent(event: ManualEvent) {
         withContext(Dispatchers.IO) {
-            manualEventDao.update(event)
-            enqueueManualEvent(event, SyncQueueItem.OP_UPDATE)
+            val stamped = event.copy(
+                uuid = event.uuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now()
+            )
+            manualEventDao.update(stamped)
+            enqueueManualEvent(stamped, SyncQueueItem.OP_UPDATE)
         }
     }
 
     suspend fun deleteManualEvents(events: List<ManualEvent>) {
         withContext(Dispatchers.IO) {
-            manualEventDao.deleteAll(events)
-            events.forEach { enqueueManualEvent(it, SyncQueueItem.OP_DELETE) }
+            events.forEach { event ->
+                val tombstone = event.copy(deletedAt = now(), updatedAt = now())
+                manualEventDao.update(tombstone)
+                enqueueManualEvent(tombstone, SyncQueueItem.OP_DELETE)
+            }
         }
     }
 
@@ -570,18 +627,101 @@ class DogRepository(
         withContext(Dispatchers.IO) { sharedTaskDao.updateStatus(sharedTaskId, status) }
     }
 
-    /** Inserta registros restaurados desde un respaldo, sin encolar sync. */
-    suspend fun restoreRecords(
+    /**
+     * Fusiona los registros de un respaldo con los datos locales aplicando
+     * Última Escritura Gana (RQNF-APP-27): por cada `uuid`, gana el registro
+     * con `updatedAt` mayor; en empate gana el remoto (desempate determinista).
+     * Un registro ganador con `deletedAt` no nulo queda como tombstone. No
+     * encola sync: la fusión proviene del propio respaldo del usuario.
+     */
+    suspend fun mergeBackup(
         subjects: List<Subject>,
         tasks: List<Task>,
         notes: List<Note>,
         events: List<ManualEvent>
     ) {
         withContext(Dispatchers.IO) {
-            subjects.forEach { subjectDao.insert(it.copy(id = 0)) }
-            tasks.forEach { taskDao.insert(it.copy(id = 0)) }
-            notes.forEach { noteDao.insert(it.copy(id = 0)) }
-            events.forEach { manualEventDao.insert(it.copy(id = 0)) }
+            subjects.forEach { remote ->
+                if (remote.uuid.isBlank()) return@forEach
+                val local = subjectDao.getByUuid(remote.uuid)
+                if (local == null) {
+                    subjectDao.insert(remote.copy(id = 0))
+                } else if (remote.updatedAt >= local.updatedAt) {
+                    subjectDao.update(remote.copy(id = local.id))
+                }
+            }
+            tasks.forEach { remote ->
+                if (remote.uuid.isBlank()) return@forEach
+                val local = taskDao.getByUuid(remote.uuid)
+                if (local == null) {
+                    taskDao.insert(remote.copy(id = 0))
+                } else if (remote.updatedAt >= local.updatedAt) {
+                    taskDao.update(remote.copy(id = local.id))
+                }
+            }
+            notes.forEach { remote ->
+                if (remote.uuid.isBlank()) return@forEach
+                val local = noteDao.getByUuid(remote.uuid)
+                if (local == null) {
+                    noteDao.insert(remote.copy(id = 0))
+                } else if (remote.updatedAt >= local.updatedAt) {
+                    // El archivo adjunto vive en el dispositivo: se conserva la
+                    // ruta local si el adjunto no cambió (BackupManager la
+                    // descargará después si falta).
+                    val keepPath = if (local.attachmentUuid != null &&
+                        local.attachmentUuid == remote.attachmentUuid
+                    ) local.attachmentPath else null
+                    noteDao.update(remote.copy(id = local.id, attachmentPath = keepPath))
+                }
+            }
+            events.forEach { remote ->
+                if (remote.uuid.isBlank()) return@forEach
+                val local = manualEventDao.getByUuid(remote.uuid)
+                if (local == null) {
+                    manualEventDao.insert(remote.copy(id = 0))
+                } else if (remote.updatedAt >= local.updatedAt) {
+                    manualEventDao.update(remote.copy(id = local.id))
+                }
+            }
+            deduplicateSubjectsByName()
         }
+    }
+
+    /**
+     * Tras la fusión, si dos materias vivas del mismo propietario comparten
+     * nombre, conserva la de `updatedAt` mayor y marca tombstone la otra.
+     */
+    private fun deduplicateSubjectsByName() {
+        subjectDao.getAllList()
+            .filter { !it.isOfficial && it.deletedAt == null }
+            .groupBy { it.owner to it.name }
+            .values
+            .filter { it.size > 1 }
+            .forEach { group ->
+                val keep = group.maxByOrNull { it.updatedAt }
+                group.filter { it.id != keep?.id }.forEach { loser ->
+                    subjectDao.update(loser.copy(deletedAt = now(), updatedAt = now()))
+                }
+            }
+    }
+
+    /** Materias del respaldo (incluye tombstones), sin las oficiales. */
+    suspend fun subjectsForBackup(owner: String): List<Subject> =
+        withContext(Dispatchers.IO) {
+            subjectDao.getAllForOwnerIncludingDeleted(owner).filter { !it.isOfficial }
+        }
+
+    suspend fun tasksForBackup(owner: String): List<Task> =
+        withContext(Dispatchers.IO) { taskDao.getAllForOwnerIncludingDeleted(owner) }
+
+    suspend fun notesForBackup(owner: String): List<Note> =
+        withContext(Dispatchers.IO) { noteDao.getAllForOwnerIncludingDeleted(owner) }
+
+    suspend fun eventsForBackup(owner: String): List<ManualEvent> =
+        withContext(Dispatchers.IO) { manualEventDao.getAllForOwnerIncludingDeleted(owner) }
+
+    /** Actualiza una nota durante el respaldo (p. ej. para fijar attachmentUuid). */
+    suspend fun updateNoteRaw(note: Note) {
+        withContext(Dispatchers.IO) { noteDao.update(note) }
     }
 }

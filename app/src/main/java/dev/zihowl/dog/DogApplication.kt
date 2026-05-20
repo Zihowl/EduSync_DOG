@@ -1,6 +1,11 @@
 package dev.zihowl.dog
 
 import android.app.Application
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import dev.zihowl.dog.data.backup.AutoBackupTrigger
 import dev.zihowl.dog.data.local.AppDatabase
 import dev.zihowl.dog.data.repository.DogRepository
 import dev.zihowl.dog.data.session.SessionManager
@@ -12,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DogApplication : Application() {
 
@@ -50,6 +56,33 @@ class DogApplication : Application() {
 
             NotificationHelper.createNotificationChannel(this@DogApplication)
             ClassNotificationScheduler.scheduleNextClass(this@DogApplication)
+
+            setUpAutoBackup(sessionManager)
+        }
+    }
+
+    /**
+     * Conecta los disparadores de respaldo automático (RQNF-APP-26): respalda al
+     * pasar la app a segundo plano y al recuperar la conexión a internet.
+     */
+    private suspend fun setUpAutoBackup(sessionManager: SessionManager) {
+        val trigger = AutoBackupTrigger(
+            appContext = this@DogApplication,
+            scope = applicationScope,
+            session = sessionManager,
+            repositoryProvider = { repository() }
+        )
+        syncStatusManager.addOnNetworkAvailableListener {
+            trigger.requestBackup("network")
+        }
+        withContext(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(
+                LifecycleEventObserver { _: LifecycleOwner, event: Lifecycle.Event ->
+                    if (event == Lifecycle.Event.ON_STOP) {
+                        trigger.requestBackup("background")
+                    }
+                }
+            )
         }
     }
 }

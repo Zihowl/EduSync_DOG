@@ -10,25 +10,33 @@ import dev.zihowl.dog.data.model.Task
 
 @Dao
 interface TaskDao {
-    @Query("SELECT * FROM tasks")
+    @Query("SELECT * FROM tasks WHERE deletedAt IS NULL")
     fun getAll(): LiveData<List<Task>>
 
-    @Query("SELECT * FROM tasks")
+    @Query("SELECT * FROM tasks WHERE deletedAt IS NULL")
     fun getAllList(): List<Task>
 
-    @Query("SELECT * FROM tasks WHERE id = :id")
+    @Query("SELECT * FROM tasks WHERE id = :id AND deletedAt IS NULL")
     fun getById(id: Int): Task?
 
-    @Query("SELECT * FROM tasks WHERE subjectName = :subjectName")
+    @Query("SELECT * FROM tasks WHERE subjectName = :subjectName AND deletedAt IS NULL")
     fun getBySubjectName(subjectName: String): List<Task>
 
-    @Query("SELECT * FROM tasks WHERE owner = :owner")
+    @Query("SELECT * FROM tasks WHERE owner = :owner AND deletedAt IS NULL")
     fun getAllForOwner(owner: String): List<Task>
 
-    @Query("SELECT * FROM tasks WHERE owner = :owner")
+    @Query("SELECT * FROM tasks WHERE owner = :owner AND deletedAt IS NULL")
     fun getAllForOwnerLive(owner: String): LiveData<List<Task>>
 
-    @Query("SELECT COUNT(*) FROM tasks WHERE owner = :owner")
+    /** Incluye tombstones: solo para serializar el respaldo y propagar borrados. */
+    @Query("SELECT * FROM tasks WHERE owner = :owner")
+    fun getAllForOwnerIncludingDeleted(owner: String): List<Task>
+
+    /** Búsqueda por la identidad estable de fusión (LWW). */
+    @Query("SELECT * FROM tasks WHERE uuid = :uuid LIMIT 1")
+    fun getByUuid(uuid: String): Task?
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE owner = :owner AND deletedAt IS NULL")
     fun countForOwner(owner: String): Int
 
     @Query("DELETE FROM tasks WHERE owner = :owner")

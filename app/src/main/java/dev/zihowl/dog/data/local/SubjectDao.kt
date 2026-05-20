@@ -10,28 +10,36 @@ import dev.zihowl.dog.data.model.Subject
 
 @Dao
 interface SubjectDao {
-    @Query("SELECT * FROM subjects")
+    @Query("SELECT * FROM subjects WHERE deletedAt IS NULL")
     fun getAll(): LiveData<List<Subject>>
 
-    @Query("SELECT * FROM subjects")
+    @Query("SELECT * FROM subjects WHERE deletedAt IS NULL")
     fun getAllList(): List<Subject>
 
-    @Query("SELECT * FROM subjects WHERE id = :id")
+    @Query("SELECT * FROM subjects WHERE id = :id AND deletedAt IS NULL")
     fun getById(id: Int): Subject?
 
-    @Query("SELECT * FROM subjects WHERE name = :name LIMIT 1")
+    @Query("SELECT * FROM subjects WHERE name = :name AND deletedAt IS NULL LIMIT 1")
     fun getByName(name: String): Subject?
 
-    @Query("SELECT * FROM subjects WHERE owner = :owner")
+    @Query("SELECT * FROM subjects WHERE owner = :owner AND deletedAt IS NULL")
     fun getAllForOwner(owner: String): List<Subject>
 
-    @Query("SELECT * FROM subjects WHERE owner = :owner")
+    @Query("SELECT * FROM subjects WHERE owner = :owner AND deletedAt IS NULL")
     fun getAllForOwnerLive(owner: String): LiveData<List<Subject>>
 
-    @Query("SELECT * FROM subjects WHERE name = :name AND owner = :owner LIMIT 1")
+    /** Incluye tombstones: solo para serializar el respaldo y propagar borrados. */
+    @Query("SELECT * FROM subjects WHERE owner = :owner")
+    fun getAllForOwnerIncludingDeleted(owner: String): List<Subject>
+
+    /** Búsqueda por la identidad estable de fusión (LWW). */
+    @Query("SELECT * FROM subjects WHERE uuid = :uuid LIMIT 1")
+    fun getByUuid(uuid: String): Subject?
+
+    @Query("SELECT * FROM subjects WHERE name = :name AND owner = :owner AND deletedAt IS NULL LIMIT 1")
     fun getByNameForOwner(name: String, owner: String): Subject?
 
-    @Query("SELECT COUNT(*) FROM subjects WHERE owner = :owner")
+    @Query("SELECT COUNT(*) FROM subjects WHERE owner = :owner AND deletedAt IS NULL")
     fun countForOwner(owner: String): Int
 
     @Query("SELECT * FROM subjects WHERE isOfficial = 1")
@@ -49,7 +57,7 @@ interface SubjectDao {
     @Query("UPDATE subjects SET owner = :to WHERE owner = :from")
     fun reassignOwner(from: String, to: String): Int
 
-    @Query("SELECT EXISTS(SELECT 1 FROM subjects WHERE name = :name)")
+    @Query("SELECT EXISTS(SELECT 1 FROM subjects WHERE name = :name AND deletedAt IS NULL)")
     fun exists(name: String): Boolean
 
     @Insert

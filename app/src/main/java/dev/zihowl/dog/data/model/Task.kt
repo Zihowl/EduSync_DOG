@@ -1,11 +1,12 @@
 package dev.zihowl.dog.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.io.Serializable
 import java.util.Date
 
-@Entity(tableName = "tasks")
+@Entity(tableName = "tasks", indices = [Index(value = ["uuid"])])
 data class Task(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
@@ -15,7 +16,13 @@ data class Task(
     val status: String = STATUS_PENDING,
     val subjectName: String? = null,
     val owner: String = "",
-    val priority: String = "MEDIUM"
+    val priority: String = "MEDIUM",
+    /** Identidad estable entre dispositivos: clave de fusión del respaldo. */
+    val uuid: String = "",
+    /** Epoch ms de la última escritura (para Última Escritura Gana). */
+    val updatedAt: Long = 0L,
+    /** Tombstone: no nulo = registro borrado (epoch ms del borrado). */
+    val deletedAt: Long? = null
 ) : Serializable {
     companion object {
         const val PRIORITY_HIGH = "HIGH"

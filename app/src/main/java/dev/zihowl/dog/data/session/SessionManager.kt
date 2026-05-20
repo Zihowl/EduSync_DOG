@@ -32,6 +32,7 @@ class SessionManager(context: Context) {
         private const val KEY_SCHEDULE_CONFIG_JSON = "schedule_config_json"
         private const val KEY_ACCOUNT_KEY = "account_key"
         private const val KEY_BACKUP_KEY = "backup_key"
+        private const val KEY_LAST_BACKUP_AT = "last_backup_at"
         const val ROLE_ALUMNO = "alumno"
         const val ROLE_DOCENTE = "docente"
         const val ROLE_UNSUPPORTED = "unsupported"
@@ -152,6 +153,15 @@ class SessionManager(context: Context) {
     var backupKeyBase64: String?
         get() = prefs.getString(KEY_BACKUP_KEY, null)
         set(value) = prefs.edit().putString(KEY_BACKUP_KEY, value).apply()
+
+    /**
+     * Epoch ms del último respaldo subido por ESTE dispositivo. Se usa para
+     * decidir, por Última Escritura Gana, si el perfil del respaldo remoto es
+     * más reciente que el local.
+     */
+    var lastBackupAt: Long
+        get() = prefs.getLong(KEY_LAST_BACKUP_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_BACKUP_AT, value).apply()
 
     /** Propietario actual de los datos: la cuenta si hay sesión, o invitado. */
     fun currentOwner(): String = accountKey?.takeIf { it.isNotBlank() } ?: GUEST_KEY

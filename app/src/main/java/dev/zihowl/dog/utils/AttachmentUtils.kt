@@ -35,6 +35,32 @@ object AttachmentUtils {
         }
     }
 
+    /**
+     * Escribe los bytes de un adjunto restaurado de un respaldo en el
+     * almacenamiento interno. El archivo se nombra con el `fileUuid` para que
+     * sea estable entre dispositivos. Devuelve el archivo creado o `null`.
+     */
+    fun writeRestoredAttachment(
+        context: Context,
+        fileUuid: String,
+        originalName: String?,
+        bytes: ByteArray
+    ): File? {
+        return try {
+            val attachmentsDir = File(context.filesDir, "attachments").apply {
+                if (!exists()) mkdirs()
+            }
+            val ext = originalName?.substringAfterLast('.', "").orEmpty()
+            val safeName = if (ext.isNotEmpty()) "$fileUuid.$ext" else fileUuid
+            val destFile = File(attachmentsDir, safeName)
+            destFile.outputStream().use { it.write(bytes) }
+            destFile
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     fun openAttachment(context: Context, attachmentPath: String?, attachmentName: String?) {
         if (attachmentPath.isNullOrEmpty()) {
             Toast.makeText(context, "No hay adjunto disponible", Toast.LENGTH_SHORT).show()

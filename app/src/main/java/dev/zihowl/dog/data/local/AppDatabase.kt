@@ -16,7 +16,7 @@ import dev.zihowl.dog.data.model.SyncQueueItem
 import dev.zihowl.dog.data.model.Task
 import net.sqlcipher.database.SupportFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class], version = 11, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class], version = 12, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -95,6 +95,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v12: campos de Última Escritura Gana (`uuid`, `updatedAt`, `deletedAt`)
+         * en las entidades sincronizables y `attachmentUuid` en notas, para el
+         * respaldo cifrado completo y la fusión LWW (RQNF-APP-27). El `uuid` de
+         * las filas existentes se rellena de forma determinística (`tabla:id`)
+         * para garantizar unicidad sin generador de UUID en SQLite.
+         */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val now = System.currentTimeMillis()
+                for (table in listOf("subjects", "tasks", "notes", "manual_events")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN uuid TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN deletedAt INTEGER")
+                    db.execSQL("UPDATE $table SET uuid = '$table:' || id, updatedAt = $now")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_${table}_uuid ON $table(uuid)")
+                }
+                db.execSQL("ALTER TABLE notes ADD COLUMN attachmentUuid TEXT")
+            }
+        }
+
         fun getInstance(context: Context, passphrase: ByteArray): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val factory = SupportFactory(passphrase)
@@ -104,7 +125,10 @@ abstract class AppDatabase : RoomDatabase() {
                     "dog_database.db"
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(
+                        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                        MIGRATION_11_12
+                    )
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

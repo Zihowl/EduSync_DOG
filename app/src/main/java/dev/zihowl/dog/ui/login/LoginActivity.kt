@@ -184,10 +184,9 @@ class LoginActivity : AppCompatActivity() {
             }
         }
 
-        // Recupera el respaldo del servidor solo si no hay datos locales de la cuenta.
-        if (repository.countRecordsForOwner(accountKey) == 0) {
-            BackupManager(repository, session).downloadBackup(accountKey)
-        }
+        // Fusiona el respaldo del servidor con los datos locales (Última
+        // Escritura Gana) y restaura adjuntos y perfil académico.
+        BackupManager(this, repository, session).syncBackup(accountKey)
 
         repository.setActiveOwner(accountKey)
         startActivity(Intent(this, MainActivity::class.java))

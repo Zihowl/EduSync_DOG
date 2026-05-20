@@ -737,7 +737,7 @@ class MainActivity : AppCompatActivity(),
             .create()
         progress.show()
         lifecycleScope.launch {
-            val result = dev.zihowl.dog.data.backup.BackupManager(repository, sessionManager)
+            val result = dev.zihowl.dog.data.backup.BackupManager(this@MainActivity, repository, sessionManager)
                 .uploadBackup(owner)
             progress.dismiss()
             when (result) {

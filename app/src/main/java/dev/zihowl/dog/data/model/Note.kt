@@ -1,10 +1,11 @@
 package dev.zihowl.dog.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.io.Serializable
 
-@Entity(tableName = "notes")
+@Entity(tableName = "notes", indices = [Index(value = ["uuid"])])
 data class Note(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
@@ -14,5 +15,13 @@ data class Note(
     val owner: String = "",
     val attachmentPath: String? = null,
     val attachmentName: String? = null,
-    val attachmentSize: Long? = null
+    val attachmentSize: Long? = null,
+    /** Identidad estable del adjunto en el respaldo (tabla user_files). */
+    val attachmentUuid: String? = null,
+    /** Identidad estable entre dispositivos: clave de fusión del respaldo. */
+    val uuid: String = "",
+    /** Epoch ms de la última escritura (para Última Escritura Gana). */
+    val updatedAt: Long = 0L,
+    /** Tombstone: no nulo = registro borrado (epoch ms del borrado). */
+    val deletedAt: Long? = null
 ) : Serializable

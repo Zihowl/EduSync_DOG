@@ -1,10 +1,11 @@
 package dev.zihowl.dog.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.io.Serializable
 
-@Entity(tableName = "subjects")
+@Entity(tableName = "subjects", indices = [Index(value = ["uuid"])])
 data class Subject(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
@@ -19,5 +20,11 @@ data class Subject(
     /** Grupo/subgrupo del que proviene una materia oficial (para re-sync). */
     val sourceGroupId: Int? = null,
     /** Salón asignado a la materia oficial (para detectar cambios de salón). */
-    val classroom: String? = null
+    val classroom: String? = null,
+    /** Identidad estable entre dispositivos: clave de fusión del respaldo. */
+    val uuid: String = "",
+    /** Epoch ms de la última escritura (para Última Escritura Gana). */
+    val updatedAt: Long = 0L,
+    /** Tombstone: no nulo = registro borrado (epoch ms del borrado). */
+    val deletedAt: Long? = null
 ) : Serializable
