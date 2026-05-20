@@ -43,7 +43,11 @@ class AddTaskDialogFragment : DialogFragment() {
     private lateinit var spinnerPriority: AutoCompleteTextView
     private lateinit var textViewTaskDueDate: TextInputEditText
     private lateinit var dueDateInputLayout: com.google.android.material.textfield.TextInputLayout
+    private lateinit var textViewTaskDueTime: TextInputEditText
+    private lateinit var dueTimeInputLayout: com.google.android.material.textfield.TextInputLayout
     private var selectedDueDate: Date? = null
+    private var selectedTimeHour: Int? = null
+    private var selectedTimeMinute: Int? = null
     private var isEditing = false
     private var originalTask: Task? = null
     private var subjectInitialized = false
@@ -71,6 +75,8 @@ class AddTaskDialogFragment : DialogFragment() {
         spinnerPriority = view.findViewById(R.id.spinnerPriority)
         textViewTaskDueDate = view.findViewById(R.id.textViewTaskDueDate)
         dueDateInputLayout = view.findViewById(R.id.dueDateInputLayout)
+        textViewTaskDueTime = view.findViewById(R.id.textViewTaskDueTime)
+        dueTimeInputLayout = view.findViewById(R.id.dueTimeInputLayout)
 
         val priorityAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, priorityOptions)
         spinnerPriority.setAdapter(priorityAdapter)
@@ -95,12 +101,23 @@ class AddTaskDialogFragment : DialogFragment() {
             editTextTitle.setText(task.title)
             editTextDescription.setText(task.description)
             setDueDate(task.dueDate)
+            task.dueDate?.let { d ->
+                val cal = Calendar.getInstance().apply { time = d }
+                val h = cal.get(Calendar.HOUR_OF_DAY)
+                val m = cal.get(Calendar.MINUTE)
+                // Tareas existentes sin hora explícita quedan en 23:59: lo tomamos como "sin hora".
+                if (!(h == 23 && m == 59)) setDueTime(h, m)
+            }
             val pIndex = priorityValues.indexOf(task.priority)
             if (pIndex >= 0) spinnerPriority.setText(priorityOptions[pIndex], false)
         } ?: setDueDate(null)
 
         textViewTaskDueDate.setOnClickListener { showDatePicker() }
-        dueDateInputLayout.setEndIconOnClickListener { setDueDate(null) }
+        dueDateInputLayout.setEndIconOnClickListener {
+            setDueDate(null); setDueTime(null, null)
+        }
+        textViewTaskDueTime.setOnClickListener { showTimePicker() }
+        dueTimeInputLayout.setEndIconOnClickListener { setDueTime(null, null) }
 
         builder.setView(view)
             .setTitle(if (isEditing) "Editar Tarea" else "Nueva Tarea")
@@ -121,6 +138,12 @@ class AddTaskDialogFragment : DialogFragment() {
             requireContext(),
             { _, year, month, dayOfMonth ->
                 calendar.set(year, month, dayOfMonth)
+                if (selectedTimeHour == null) {
+                    calendar.set(Calendar.HOUR_OF_DAY, 23)
+                    calendar.set(Calendar.MINUTE, 59)
+                    calendar.set(Calendar.SECOND, 0)
+                    calendar.set(Calendar.MILLISECOND, 0)
+                }
                 setDueDate(calendar.time)
             },
             calendar.get(Calendar.YEAR),
@@ -176,13 +199,61 @@ class AddTaskDialogFragment : DialogFragment() {
     }
 
     private fun setDueDate(date: Date?) {
-        selectedDueDate = date
-        if (date != null) {
-            textViewTaskDueDate.setText(formatDate(date))
-            dueDateInputLayout.isEndIconVisible = true
-        } else {
+        if (date == null) {
+            selectedDueDate = null
             textViewTaskDueDate.setText("")
             dueDateInputLayout.isEndIconVisible = false
+            return
+        }
+        // Si ya había hora seleccionada, mantenerla al cambiar de fecha.
+        val cal = Calendar.getInstance().apply { time = date }
+        selectedTimeHour?.let { cal.set(Calendar.HOUR_OF_DAY, it) }
+        selectedTimeMinute?.let { cal.set(Calendar.MINUTE, it) }
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        selectedDueDate = cal.time
+        textViewTaskDueDate.setText(formatDate(cal.time))
+        dueDateInputLayout.isEndIconVisible = true
+    }
+
+    private fun showTimePicker() {
+        val cal = Calendar.getInstance()
+        selectedDueDate?.let { cal.time = it }
+        val initHour = selectedTimeHour ?: cal.get(Calendar.HOUR_OF_DAY)
+        val initMin = selectedTimeMinute ?: cal.get(Calendar.MINUTE)
+        val picker = com.google.android.material.timepicker.MaterialTimePicker.Builder()
+            .setTimeFormat(com.google.android.material.timepicker.TimeFormat.CLOCK_24H)
+            .setHour(initHour)
+            .setMinute(initMin)
+            .setTitleText("Hora de vencimiento")
+            .build()
+        picker.addOnPositiveButtonClickListener {
+            setDueTime(picker.hour, picker.minute)
+        }
+        picker.show(parentFragmentManager, "TaskDueTimePicker")
+    }
+
+    private fun setDueTime(hour: Int?, minute: Int?) {
+        selectedTimeHour = hour
+        selectedTimeMinute = minute
+        if (hour == null || minute == null) {
+            textViewTaskDueTime.setText("")
+            dueTimeInputLayout.isEndIconVisible = false
+            // Si quitamos la hora, la fecha conserva su día pero a 23:59 por defecto (manejado en save).
+            selectedDueDate?.let { d ->
+                val cal = Calendar.getInstance().apply { time = d }
+                cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59)
+                cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                selectedDueDate = cal.time
+            }
+            return
+        }
+        textViewTaskDueTime.setText(String.format(java.util.Locale.getDefault(), "%02d:%02d", hour, minute))
+        dueTimeInputLayout.isEndIconVisible = true
+        selectedDueDate?.let { d ->
+            val cal = Calendar.getInstance().apply { time = d }
+            cal.set(Calendar.HOUR_OF_DAY, hour); cal.set(Calendar.MINUTE, minute)
+            cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+            selectedDueDate = cal.time
         }
     }
 

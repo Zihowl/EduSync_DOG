@@ -304,8 +304,8 @@ class DogRepository(
         }
     }
 
-    suspend fun addTask(task: Task) {
-        withContext(Dispatchers.IO) {
+    suspend fun addTask(task: Task): Task {
+        return withContext(Dispatchers.IO) {
             val stamped = task.copy(
                 uuid = task.uuid.ifBlank { UUID.randomUUID().toString() },
                 updatedAt = now()
@@ -313,6 +313,7 @@ class DogRepository(
             val rowId = taskDao.insert(stamped)
             val saved = if (stamped.id == 0) stamped.copy(id = rowId.toInt()) else stamped
             enqueueTask(saved, SyncQueueItem.OP_INSERT)
+            saved
         }
     }
 

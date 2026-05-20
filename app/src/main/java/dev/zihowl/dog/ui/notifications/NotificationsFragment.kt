@@ -80,7 +80,8 @@ class NotificationsFragment : Fragment() {
                     NotificationsScreen(
                         items = itemsHolder.value,
                         onDismiss = viewModel::dismiss,
-                        onClearAll = viewModel::clearAll
+                        onClearAll = viewModel::clearAll,
+                        onOpenSettings = {}
                     )
                 }
             }
@@ -92,7 +93,8 @@ class NotificationsFragment : Fragment() {
 private fun NotificationsScreen(
     items: List<Notification>,
     onDismiss: (Notification) -> Unit,
-    onClearAll: () -> Unit
+    onClearAll: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     if (items.isEmpty()) {
         Box(
@@ -109,15 +111,12 @@ private fun NotificationsScreen(
         }
         return
     }
-
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.End
         ) {
-            TextButton(onClick = onClearAll) {
-                Text("Borrar todas")
-            }
+            TextButton(onClick = onClearAll) { Text("Borrar todas") }
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),

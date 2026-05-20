@@ -65,7 +65,7 @@ class AddSubjectDialogFragment : DialogFragment() {
         editTextProfessorName = view.findViewById(R.id.editTextProfessorName)
         containerScheduleBlocks = view.findViewById(R.id.containerScheduleBlocks)
         val buttonAddBlock = view.findViewById<Button>(R.id.buttonAddBlock)
-        buttonAddBlock.setOnClickListener { addScheduleBlock(null, null, null) }
+        buttonAddBlock.setOnClickListener { addScheduleBlock(null, null, null, null) }
 
         val dialogTitle = if (isEditing) "Editar Materia" else "Nueva Materia"
 
@@ -89,13 +89,15 @@ class AddSubjectDialogFragment : DialogFragment() {
         return dialog
     }
 
-    private fun addScheduleBlock(day: String?, startTime24h: String?, endTime24h: String?) {
+    private fun addScheduleBlock(day: String?, startTime24h: String?, endTime24h: String?, classroom: String?) {
         val blockView = layoutInflater.inflate(R.layout.item_schedule_block, containerScheduleBlocks, false)
 
         val spinnerDay = blockView.findViewById<AutoCompleteTextView>(R.id.spinnerDay)
         val textViewStartTime = blockView.findViewById<TextView>(R.id.textViewStartTime)
         val textViewEndTime = blockView.findViewById<TextView>(R.id.textViewEndTime)
+        val editTextClassroom = blockView.findViewById<TextInputEditText>(R.id.editTextClassroom)
         val buttonRemoveBlock = blockView.findViewById<ImageButton>(R.id.buttonRemoveBlock)
+        if (!classroom.isNullOrBlank()) editTextClassroom.setText(classroom)
 
         textViewStartTime.setOnClickListener { showTimePicker(textViewStartTime) }
         textViewEndTime.setOnClickListener { showTimePicker(textViewEndTime) }
@@ -211,6 +213,11 @@ class AddSubjectDialogFragment : DialogFragment() {
             }
             scheduleBuilder.append(dayStr).append(" ")
                 .append(startTimeStr).append(" - ").append(endTimeStr)
+            val classroomStr = blockView.findViewById<TextInputEditText>(R.id.editTextClassroom)
+                ?.text?.toString()?.trim().orEmpty()
+            if (classroomStr.isNotEmpty()) {
+                scheduleBuilder.append(" @").append(classroomStr)
+            }
             if (i < containerScheduleBlocks.childCount - 1) {
                 scheduleBuilder.append("\n")
             }
@@ -223,13 +230,27 @@ class AddSubjectDialogFragment : DialogFragment() {
         containerScheduleBlocks.removeAllViews()
         for (line in schedule.split("\n")) {
             try {
-                val parts = line.split(" ")
-                val day = parts[0]
-                val times = line.substring(day.length).trim().split(" - ")
-                addScheduleBlock(day, times[0], times[1])
+                val parsed = parseScheduleLine(line) ?: continue
+                addScheduleBlock(parsed.day, parsed.start, parsed.end, parsed.classroom)
             } catch (_: Exception) {
             }
         }
+    }
+
+    private data class ParsedBlock(val day: String, val start: String, val end: String, val classroom: String?)
+
+    private fun parseScheduleLine(rawLine: String): ParsedBlock? {
+        val line = rawLine.trim()
+        if (line.isEmpty()) return null
+        val atIdx = line.indexOf('@')
+        val main = if (atIdx >= 0) line.substring(0, atIdx).trim() else line
+        val classroom = if (atIdx >= 0) line.substring(atIdx + 1).trim() else null
+        val parts = main.split(" ")
+        if (parts.size < 2) return null
+        val day = parts[0]
+        val times = main.substring(day.length).trim().split(" - ")
+        if (times.size != 2) return null
+        return ParsedBlock(day, times[0].trim(), times[1].trim(), classroom?.takeIf { it.isNotEmpty() })
     }
 
     private fun formatTo12Hour(time24h: String?): String {

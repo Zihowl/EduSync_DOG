@@ -69,6 +69,9 @@ class MainActivity : AppCompatActivity(),
     /** Evita mostrar el diálogo de sesión inválida más de una vez. */
     private var sessionInvalidHandled = false
 
+    /** Clase del fragmento actualmente mostrado en `fragment_container`, o null si está oculto. */
+    private var currentContainerFragmentClass: Class<out androidx.fragment.app.Fragment>? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -254,6 +257,7 @@ class MainActivity : AppCompatActivity(),
         const val TAB_TASKS = 1
         const val TAB_NOTES = 2
         const val TAB_SCHEDULE = 3
+        private const val BACK_STACK_REMINDER_SETTINGS = "reminder_settings"
     }
 
     private fun setupSyncStatus() {
@@ -407,7 +411,11 @@ class MainActivity : AppCompatActivity(),
         if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
             drawerLayout.closeDrawer(GravityCompat.START)
         } else if (fragmentContainer.visibility == View.VISIBLE) {
-            hidePerformanceFragment()
+            if (supportFragmentManager.backStackEntryCount > 0) {
+                supportFragmentManager.popBackStack()
+            } else {
+                hidePerformanceFragment()
+            }
         } else if (supportFragmentManager.backStackEntryCount > 0) {
             supportFragmentManager.popBackStack()
         } else {
@@ -416,6 +424,13 @@ class MainActivity : AppCompatActivity(),
     }
 
     override fun onBackStackChanged() {
+        // Si el contenedor de pantalla completa está activo (Notificaciones / Ajustes /
+        // Rendimiento / etc.), no debemos restaurar la vista principal de pestañas: el
+        // back-stack aquí se usa para navegar entre fragmentos del contenedor.
+        if (fragmentContainer.visibility == View.VISIBLE) {
+            invalidateOptionsMenu()
+            return
+        }
         val isDetailVisible = supportFragmentManager.backStackEntryCount > 0
         contentMainView.visibility = if (isDetailVisible) View.GONE else View.VISIBLE
         setUiNavigationLock(isDetailVisible)
@@ -475,6 +490,9 @@ class MainActivity : AppCompatActivity(),
             menu?.findItem(R.id.action_toggle_view)?.isVisible = false
             menu?.findItem(R.id.action_mark_not_completed)?.isVisible = false
         }
+        menu?.findItem(R.id.action_reminder_settings)?.isVisible =
+            fragmentContainer.visibility == View.VISIBLE &&
+                currentContainerFragmentClass == dev.zihowl.dog.ui.notifications.NotificationsFragment::class.java
         return super.onPrepareOptionsMenu(menu)
     }
 
@@ -487,6 +505,10 @@ class MainActivity : AppCompatActivity(),
                     "Notas" -> AddNoteDialogFragment().show(supportFragmentManager, "AddNoteDialog")
                     "Horario" -> dev.zihowl.dog.ui.schedule.AddManualEventDialogFragment().show(supportFragmentManager, "AddManualEventDialog")
                 }
+                true
+            }
+            R.id.action_reminder_settings -> {
+                openReminderSettings()
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -541,29 +563,73 @@ class MainActivity : AppCompatActivity(),
         )
     }
 
+    fun openReminderSettings() {
+        showContainerFragment(
+            "Ajustes de recordatorios",
+            dev.zihowl.dog.ui.notifications.ReminderSettingsFragment::class.java,
+            addToBackStack = true,
+            backStackTag = BACK_STACK_REMINDER_SETTINGS,
+            previousTitle = "Notificaciones",
+            previousFragmentClass = dev.zihowl.dog.ui.notifications.NotificationsFragment::class.java
+        )
+    }
+
     /**
      * Muestra un fragmento de pantalla completa en el contenedor compartido
      * (mismo mecanismo que Rendimiento y "Mi grupo y materias").
      */
-    private fun showContainerFragment(title: String, fragmentClass: Class<out androidx.fragment.app.Fragment>) {
+    private fun showContainerFragment(
+        title: String,
+        fragmentClass: Class<out androidx.fragment.app.Fragment>,
+        addToBackStack: Boolean = false,
+        backStackTag: String? = null,
+        previousTitle: String? = null,
+        previousFragmentClass: Class<out androidx.fragment.app.Fragment>? = null
+    ) {
         contentMainView.visibility = View.GONE
         tabLayout.visibility = View.GONE
         fragmentContainer.visibility = View.VISIBLE
-        invalidateOptionsMenu()
+        currentContainerFragmentClass = fragmentClass
         supportActionBar?.title = title
 
         val existing = supportFragmentManager.findFragmentById(R.id.fragment_container)
         if (existing == null || existing::class.java != fragmentClass) {
-            supportFragmentManager.beginTransaction()
+            val tx = supportFragmentManager.beginTransaction()
                 .replace(R.id.fragment_container, fragmentClass.getDeclaredConstructor().newInstance())
-                .commit()
+            if (addToBackStack) {
+                tx.addToBackStack(backStackTag)
+                if (previousTitle != null && previousFragmentClass != null) {
+                    val listener = object : FragmentManager.OnBackStackChangedListener {
+                        override fun onBackStackChanged() {
+                            // Cuando se hace pop de esta entrada, restauramos título y clase actual.
+                            val stillThere = supportFragmentManager.backStackEntryCount > 0 &&
+                                (0 until supportFragmentManager.backStackEntryCount).any {
+                                    supportFragmentManager.getBackStackEntryAt(it).name == backStackTag
+                                }
+                            if (!stillThere) {
+                                if (fragmentContainer.visibility == View.VISIBLE) {
+                                    supportActionBar?.title = previousTitle
+                                    currentContainerFragmentClass = previousFragmentClass
+                                    invalidateOptionsMenu()
+                                }
+                                supportFragmentManager.removeOnBackStackChangedListener(this)
+                            }
+                        }
+                    }
+                    supportFragmentManager.addOnBackStackChangedListener(listener)
+                }
+            }
+            tx.commit()
         }
+        invalidateOptionsMenu()
     }
+
 
     private fun showScheduleSetupFragment() {
         contentMainView.visibility = View.GONE
         tabLayout.visibility = View.GONE
         fragmentContainer.visibility = View.VISIBLE
+        currentContainerFragmentClass = ScheduleSetupFragment::class.java
         invalidateOptionsMenu()
         supportActionBar?.title = "Mi grupo y materias"
 
@@ -579,6 +645,7 @@ class MainActivity : AppCompatActivity(),
         contentMainView.visibility = View.GONE
         tabLayout.visibility = View.GONE
         fragmentContainer.visibility = View.VISIBLE
+        currentContainerFragmentClass = PerformanceFragment::class.java
         invalidateOptionsMenu()
         supportActionBar?.title = "Rendimiento Académico"
 
@@ -594,6 +661,7 @@ class MainActivity : AppCompatActivity(),
         contentMainView.visibility = View.VISIBLE
         tabLayout.visibility = View.VISIBLE
         fragmentContainer.visibility = View.GONE
+        currentContainerFragmentClass = null
         invalidateOptionsMenu()
         updateTitleBasedOnPage(viewPager.currentItem)
 
@@ -631,21 +699,23 @@ class MainActivity : AppCompatActivity(),
         perf?.isVisible = true
 
         // El docente no elige grupo: la app le importa su horario automáticamente.
+        // En modo invitado se oculta por completo (depende del servidor).
         navigationView.menu.findItem(R.id.nav_my_group)?.let {
-            it.isVisible = sessionManager.role != SessionManager.ROLE_DOCENTE
-            // Requiere servidor: deshabilitado en modo invitado.
+            it.isVisible = !sessionManager.isGuestMode &&
+                sessionManager.role != SessionManager.ROLE_DOCENTE
             it.isEnabled = !sessionManager.isGuestMode
         }
 
         if (sessionManager.isGuestMode) {
             navigationView.menu.findItem(R.id.nav_share_task)?.let {
-                it.isVisible = true; it.isEnabled = false
+                it.isVisible = false; it.isEnabled = false
             }
             navigationView.menu.findItem(R.id.nav_teacher_schedules)?.let {
-                it.isVisible = true; it.isEnabled = false
+                it.isVisible = false; it.isEnabled = false
             }
+            // Recordatorios locales: la bandeja de notificaciones sí funciona offline.
             navigationView.menu.findItem(R.id.nav_notifications)?.let {
-                it.isVisible = true; it.isEnabled = false
+                it.isVisible = true; it.isEnabled = true
             }
         } else {
             // Consulta de horarios de profesores: solo alumnos (RQF-APP-54/55).

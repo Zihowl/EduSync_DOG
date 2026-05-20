@@ -53,7 +53,8 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
 
     fun addTask(task: Task, context: Context, owner: String = "") {
         viewModelScope.launch {
-            repository.addTask(task.copy(owner = owner))
+            val saved = repository.addTask(task.copy(owner = owner))
+            dev.zihowl.dog.notifications.TaskReminderScheduler.scheduleForTask(context, saved)
             Toast.makeText(context, "Tarea '${task.title}' añadida", Toast.LENGTH_SHORT).show()
         }
     }
@@ -61,6 +62,7 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
     fun updateTask(task: Task, context: Context) {
         viewModelScope.launch {
             repository.updateTask(task)
+            dev.zihowl.dog.notifications.TaskReminderScheduler.scheduleForTask(context, task)
             Toast.makeText(context, "Tarea actualizada", Toast.LENGTH_SHORT).show()
         }
     }
@@ -79,6 +81,7 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
     fun deleteSelectedTasks(context: Context) {
         val selected = _selectedTasks.value ?: return
         viewModelScope.launch {
+            selected.forEach { dev.zihowl.dog.notifications.TaskReminderScheduler.cancelForTask(context, it.id) }
             repository.deleteTasks(selected.toList())
             finishSelectionMode()
             val count = selected.size

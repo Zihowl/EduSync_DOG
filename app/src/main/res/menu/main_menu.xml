@@ -31,6 +31,12 @@
         android:visible="false"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/action_reminder_settings"
+        android:title="Ajustes de recordatorios"
+        android:icon="@drawable/ic_tune_24"
+        android:visible="false"
+        app:showAsAction="ifRoom" />
+    <item
         android:id="@+id/action_share_task"
         android:title="Compartir tarea"
         android:icon="@android:drawable/ic_menu_share"

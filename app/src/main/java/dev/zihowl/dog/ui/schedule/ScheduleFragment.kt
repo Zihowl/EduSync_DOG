@@ -263,8 +263,11 @@ class ScheduleFragment : Fragment() {
             for (line in schedule.split("\n")) {
                 if (!line.trim().startsWith(dayName)) continue
                 try {
-                    val parts = line.split(" ")
-                    val times = line.substring(parts[0].length).trim().split(" - ")
+                    val atIdx = line.indexOf('@')
+                    val mainPart = if (atIdx >= 0) line.substring(0, atIdx).trim() else line.trim()
+                    val blockClassroom = if (atIdx >= 0) line.substring(atIdx + 1).trim().ifBlank { null } else null
+                    val parts = mainPart.split(" ")
+                    val times = mainPart.substring(parts[0].length).trim().split(" - ")
                     val startMinutes = parseMinutes(sdf, times[0])
                     val endMinutes = parseMinutes(sdf, times[1])
                     if (startMinutes < endMinutes) {
@@ -273,7 +276,8 @@ class ScheduleFragment : Fragment() {
                         } else {
                             Color.parseColor("#FF6D00")
                         }
-                        itemsToday.add(ScheduleItem(subject.name, null, startMinutes, endMinutes, color))
+                        val location = blockClassroom ?: subject.classroom
+                        itemsToday.add(ScheduleItem(subject.name, location, startMinutes, endMinutes, color))
                         if (firstEventStart == -1f || startMinutes < firstEventStart) firstEventStart = startMinutes
                     }
                 } catch (_: Exception) { }
