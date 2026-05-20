@@ -5,10 +5,11 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -91,7 +92,7 @@ class AddSubjectDialogFragment : DialogFragment() {
     private fun addScheduleBlock(day: String?, startTime24h: String?, endTime24h: String?) {
         val blockView = layoutInflater.inflate(R.layout.item_schedule_block, containerScheduleBlocks, false)
 
-        val spinnerDay = blockView.findViewById<Spinner>(R.id.spinnerDay)
+        val spinnerDay = blockView.findViewById<AutoCompleteTextView>(R.id.spinnerDay)
         val textViewStartTime = blockView.findViewById<TextView>(R.id.textViewStartTime)
         val textViewEndTime = blockView.findViewById<TextView>(R.id.textViewEndTime)
         val buttonRemoveBlock = blockView.findViewById<ImageButton>(R.id.buttonRemoveBlock)
@@ -100,14 +101,19 @@ class AddSubjectDialogFragment : DialogFragment() {
         textViewEndTime.setOnClickListener { showTimePicker(textViewEndTime) }
         buttonRemoveBlock.setOnClickListener { containerScheduleBlocks.removeView(blockView) }
 
+        val daysArray = resources.getStringArray(R.array.week_days)
+        val dayAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, daysArray)
+        spinnerDay.setAdapter(dayAdapter)
+
         if (day != null) {
-            val daysArray = resources.getStringArray(R.array.week_days)
-            for (i in daysArray.indices) {
-                if (daysArray[i].equals(day, ignoreCase = true)) {
-                    spinnerDay.setSelection(i)
+            for (d in daysArray) {
+                if (d.equals(day, ignoreCase = true)) {
+                    spinnerDay.setText(d, false)
                     break
                 }
             }
+        } else {
+            spinnerDay.setText(daysArray[0], false)
         }
 
         if (startTime24h != null) {
@@ -197,8 +203,13 @@ class AddSubjectDialogFragment : DialogFragment() {
                 return null
             }
 
-            val spinnerDay = blockView.findViewById<Spinner>(R.id.spinnerDay)
-            scheduleBuilder.append(spinnerDay.selectedItem.toString()).append(" ")
+            val spinnerDay = blockView.findViewById<AutoCompleteTextView>(R.id.spinnerDay)
+            val dayStr = spinnerDay.text?.toString()?.trim().orEmpty()
+            if (dayStr.isEmpty()) {
+                Toast.makeText(context, "Selecciona el día para todos los bloques.", Toast.LENGTH_SHORT).show()
+                return null
+            }
+            scheduleBuilder.append(dayStr).append(" ")
                 .append(startTimeStr).append(" - ").append(endTimeStr)
             if (i < containerScheduleBlocks.childCount - 1) {
                 scheduleBuilder.append("\n")

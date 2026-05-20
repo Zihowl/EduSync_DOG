@@ -25,22 +25,22 @@
 
     <string name="dialog_title_new_note">Nueva Nota</string>
     <string name="dialog_title_edit_note">Editar Nota</string>
-    <string name="hint_note_title">Título de la nota</string>
+    <string name="hint_note_title">Título de la nota *</string>
     <string name="hint_note_content">Contenido</string>
-    <string name="label_subject_optional">Materia (Opcional)</string>
+    <string name="label_subject_optional">Materia</string>
 
     <string name="save">Guardar</string>
     <string name="cancel">Cancelar</string>
     <string name="none">Ninguna</string>
     <string name="error_title_empty">El título no puede estar vacío</string>
 
-    <string name="hint_subject_name">Nombre de la materia</string>
+    <string name="hint_subject_name">Nombre de la materia *</string>
     <string name="label_schedule">Horario</string>
     <string name="action_add_schedule_block">+ Añadir bloque de horario</string>
 
     <string name="dialog_title_new_task">Nueva Tarea</string>
-    <string name="hint_task_title">Título de la tarea</string>
-    <string name="hint_task_description">Descripción (opcional)</string>
+    <string name="hint_task_title">Título de la tarea *</string>
+    <string name="hint_task_description">Descripción</string>
     <string name="default_username">Usuario</string>
     <string name="sync_offline">Sin conexión</string>
     <string name="sync_connected">Conectado</string>

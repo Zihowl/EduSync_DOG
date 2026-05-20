@@ -7,10 +7,7 @@ import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ArrayAdapter
-import android.widget.Spinner
-import android.widget.Button
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.AutoCompleteTextView
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.fragment.app.DialogFragment
@@ -42,12 +39,14 @@ class AddTaskDialogFragment : DialogFragment() {
     private lateinit var subjectsViewModel: dev.zihowl.dog.ui.subjects.SubjectsViewModel
     private lateinit var editTextTitle: TextInputEditText
     private lateinit var editTextDescription: TextInputEditText
-    private lateinit var spinnerSubject: Spinner
-    private lateinit var spinnerPriority: Spinner
-    private lateinit var textViewTaskDueDate: TextView
+    private lateinit var spinnerSubject: AutoCompleteTextView
+    private lateinit var spinnerPriority: AutoCompleteTextView
+    private lateinit var textViewTaskDueDate: TextInputEditText
+    private lateinit var dueDateInputLayout: com.google.android.material.textfield.TextInputLayout
     private var selectedDueDate: Date? = null
     private var isEditing = false
     private var originalTask: Task? = null
+    private var subjectInitialized = false
 
     private val priorityOptions = listOf("Alta", "Media", "Baja")
     private val priorityValues = listOf(Task.PRIORITY_HIGH, Task.PRIORITY_MEDIUM, Task.PRIORITY_LOW)
@@ -71,13 +70,11 @@ class AddTaskDialogFragment : DialogFragment() {
         spinnerSubject = view.findViewById(R.id.spinnerSubjectForTask)
         spinnerPriority = view.findViewById(R.id.spinnerPriority)
         textViewTaskDueDate = view.findViewById(R.id.textViewTaskDueDate)
+        dueDateInputLayout = view.findViewById(R.id.dueDateInputLayout)
 
-        val priorityAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, priorityOptions)
-        priorityAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        spinnerPriority.adapter = priorityAdapter
-        spinnerPriority.setSelection(priorityValues.indexOf(Task.PRIORITY_MEDIUM))
-
-        view.findViewById<TextView>(R.id.dialog_task_title)?.text = if (isEditing) "Editar Tarea" else "Nueva Tarea"
+        val priorityAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, priorityOptions)
+        spinnerPriority.setAdapter(priorityAdapter)
+        spinnerPriority.setText(priorityOptions[priorityValues.indexOf(Task.PRIORITY_MEDIUM)], false)
 
         val subjectNames = mutableListOf("Ninguna")
         subjectsViewModel.subjects.observe(this) { subjects ->
@@ -86,27 +83,27 @@ class AddTaskDialogFragment : DialogFragment() {
             subjects?.let { subjectNames.addAll(it.map { s -> s.name }) }
             val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, subjectNames)
             spinnerSubject.setAdapter(adapter)
-
-            originalTask?.let { task ->
-                if (!task.subjectName.isNullOrEmpty()) {
-                    val index = subjectNames.indexOf(task.subjectName)
-                    if (index >= 0) spinnerSubject.setSelection(index)
-                }
+            if (!subjectInitialized) {
+                val initial = originalTask?.subjectName
+                val text = if (!initial.isNullOrEmpty() && subjectNames.contains(initial)) initial else "Ninguna"
+                spinnerSubject.setText(text, false)
+                subjectInitialized = true
             }
         }
 
         originalTask?.let { task ->
             editTextTitle.setText(task.title)
             editTextDescription.setText(task.description)
-            selectedDueDate = task.dueDate
-            textViewTaskDueDate.text = task.dueDate?.let { formatDate(it) } ?: "Fecha de vencimiento"
+            setDueDate(task.dueDate)
             val pIndex = priorityValues.indexOf(task.priority)
-            if (pIndex >= 0) spinnerPriority.setSelection(pIndex)
-        }
+            if (pIndex >= 0) spinnerPriority.setText(priorityOptions[pIndex], false)
+        } ?: setDueDate(null)
 
         textViewTaskDueDate.setOnClickListener { showDatePicker() }
+        dueDateInputLayout.setEndIconOnClickListener { setDueDate(null) }
 
         builder.setView(view)
+            .setTitle(if (isEditing) "Editar Tarea" else "Nueva Tarea")
             .setPositiveButton("Guardar", null)
             .setNegativeButton("Cancelar") { _, _ -> dismiss() }
 
@@ -124,8 +121,7 @@ class AddTaskDialogFragment : DialogFragment() {
             requireContext(),
             { _, year, month, dayOfMonth ->
                 calendar.set(year, month, dayOfMonth)
-                selectedDueDate = calendar.time
-                textViewTaskDueDate.text = formatDate(calendar.time)
+                setDueDate(calendar.time)
             },
             calendar.get(Calendar.YEAR),
             calendar.get(Calendar.MONTH),
@@ -143,16 +139,13 @@ class AddTaskDialogFragment : DialogFragment() {
             editTextTitle.error = "El título no puede exceder 100 caracteres"
             return
         }
-        if (selectedDueDate == null) {
-            Toast.makeText(context, "La fecha de vencimiento es obligatoria", Toast.LENGTH_SHORT).show()
-            return
-        }
-
         val description = editTextDescription.text?.toString()?.trim()
-        val subjectName = spinnerSubject.selectedItem?.toString()?.let {
-            if (it == "Ninguna") null else it
+        val subjectName = spinnerSubject.text?.toString()?.let {
+            if (it == "Ninguna" || it.isEmpty()) null else it
         }
-        val priority = priorityValues.getOrElse(spinnerPriority.selectedItemPosition) { Task.PRIORITY_MEDIUM }
+        val priorityStr = spinnerPriority.text?.toString() ?: ""
+        val pIndex = priorityOptions.indexOf(priorityStr)
+        val priority = if (pIndex >= 0) priorityValues[pIndex] else Task.PRIORITY_MEDIUM
         val sessionManager = SessionManager(requireContext())
         val owner = sessionManager.currentOwner()
 
@@ -180,6 +173,17 @@ class AddTaskDialogFragment : DialogFragment() {
             viewModel.addTask(task, requireContext(), owner)
         }
         dismiss()
+    }
+
+    private fun setDueDate(date: Date?) {
+        selectedDueDate = date
+        if (date != null) {
+            textViewTaskDueDate.setText(formatDate(date))
+            dueDateInputLayout.isEndIconVisible = true
+        } else {
+            textViewTaskDueDate.setText("")
+            dueDateInputLayout.isEndIconVisible = false
+        }
     }
 
     private fun formatDate(date: Date): String {

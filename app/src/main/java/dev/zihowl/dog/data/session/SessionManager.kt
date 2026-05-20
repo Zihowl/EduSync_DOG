@@ -33,6 +33,8 @@ class SessionManager(context: Context) {
         private const val KEY_ACCOUNT_KEY = "account_key"
         private const val KEY_BACKUP_KEY = "backup_key"
         private const val KEY_LAST_BACKUP_AT = "last_backup_at"
+        private const val KEY_LAST_CORRUPTION_AT = "last_corruption_at"
+        private const val KEY_LAST_QUARANTINED_DB_PATH = "last_quarantined_db_path"
         const val ROLE_ALUMNO = "alumno"
         const val ROLE_DOCENTE = "docente"
         const val ROLE_UNSUPPORTED = "unsupported"
@@ -162,6 +164,19 @@ class SessionManager(context: Context) {
     var lastBackupAt: Long
         get() = prefs.getLong(KEY_LAST_BACKUP_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_BACKUP_AT, value).apply()
+
+    /**
+     * Marca temporal de la última vez que se detectó una BD local corrupta y
+     * se puso en cuarentena. La MainActivity la usa para mostrar un aviso una
+     * sola vez y luego limpiar el flag.
+     */
+    var lastCorruptionAt: Long
+        get() = prefs.getLong(KEY_LAST_CORRUPTION_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_CORRUPTION_AT, value).apply()
+
+    var lastQuarantinedDbPath: String?
+        get() = prefs.getString(KEY_LAST_QUARANTINED_DB_PATH, null)
+        set(value) = prefs.edit().putString(KEY_LAST_QUARANTINED_DB_PATH, value).apply()
 
     /** Propietario actual de los datos: la cuenta si hay sesión, o invitado. */
     fun currentOwner(): String = accountKey?.takeIf { it.isNotBlank() } ?: GUEST_KEY

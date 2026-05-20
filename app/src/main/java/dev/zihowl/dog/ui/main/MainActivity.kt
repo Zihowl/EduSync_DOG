@@ -101,6 +101,8 @@ class MainActivity : AppCompatActivity(),
         syncOfficialSchedule()
         requestNotificationPermissionIfNeeded()
 
+        maybeShowDbRecoveryNotice()
+
         if (intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) {
             intent.removeExtra(EXTRA_OPEN_NOTIFICATIONS)
             showNotificationsFragment()
@@ -812,5 +814,27 @@ class MainActivity : AppCompatActivity(),
         }
         realtimeClient?.stop()
         realtimeClient = null
+    }
+
+    /**
+     * Si el arranque detectó una BD local corrupta, muestra una Snackbar
+     * explicativa una sola vez. Los datos no se pierden: el archivo original
+     * queda en cuarentena y, con sesión iniciada, BackupManager restaura
+     * automáticamente desde la nube en el próximo sync.
+     */
+    private fun maybeShowDbRecoveryNotice() {
+        val ts = sessionManager.lastCorruptionAt
+        if (ts <= 0L) return
+        sessionManager.lastCorruptionAt = 0L
+        val message = if (sessionManager.currentOwner() == SessionManager.GUEST_KEY) {
+            "Detectamos un problema con tu base de datos local. Se hizo una copia de seguridad antes de reconstruirla. Puedes importar un respaldo desde Ajustes."
+        } else {
+            "Detectamos un problema con tu base de datos local. Se hizo una copia de seguridad y tus datos se restaurarán automáticamente desde la nube."
+        }
+        com.google.android.material.snackbar.Snackbar.make(
+            contentMainView,
+            message,
+            com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE
+        ).setAction("Entendido") { /* dismiss */ }.show()
     }
 }

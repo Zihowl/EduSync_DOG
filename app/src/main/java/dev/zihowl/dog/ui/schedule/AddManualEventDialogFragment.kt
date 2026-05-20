@@ -5,10 +5,8 @@ import android.app.Dialog
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.View
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
-import android.widget.Spinner
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.DialogFragment
@@ -44,7 +42,8 @@ class AddManualEventDialogFragment : DialogFragment() {
     private lateinit var editTextTitle: TextInputEditText
     private lateinit var editTextLocation: TextInputEditText
     private lateinit var spinnerFrequencyType: AutoCompleteTextView
-    private lateinit var spinnerDayOfWeek: Spinner
+    private lateinit var spinnerDayOfWeek: AutoCompleteTextView
+    private lateinit var spinnerDayOfWeekContainer: View
     private lateinit var buttonSelectDate: MaterialButton
     private lateinit var textViewSelectedDate: View
     private lateinit var buttonStartTime: MaterialButton
@@ -55,6 +54,8 @@ class AddManualEventDialogFragment : DialogFragment() {
     private var selectedDate: Date? = null
     private var startTime24h: String? = null
     private var endTime24h: String? = null
+    private val daysArray: Array<String> by lazy { resources.getStringArray(R.array.week_days) }
+    private val frequencyOptions = listOf("Recurrente", "Único")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,19 +74,16 @@ class AddManualEventDialogFragment : DialogFragment() {
         editTextLocation = view.findViewById(R.id.editTextEventLocation)
         spinnerFrequencyType = view.findViewById(R.id.spinnerFrequencyType)
         spinnerDayOfWeek = view.findViewById(R.id.spinnerDayOfWeek)
+        spinnerDayOfWeekContainer = view.findViewById(R.id.spinnerDayOfWeekContainer)
         buttonSelectDate = view.findViewById(R.id.buttonSelectDate)
         textViewSelectedDate = view.findViewById(R.id.textViewSelectedDate)
         buttonStartTime = view.findViewById(R.id.buttonStartTime)
         buttonEndTime = view.findViewById(R.id.buttonEndTime)
 
-        val frequencyOptions = listOf("Recurrente", "Único")
         spinnerFrequencyType.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, frequencyOptions))
         spinnerFrequencyType.setText(frequencyOptions[0], false)
 
-        val daysArray = resources.getStringArray(R.array.week_days)
-        val dayAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, daysArray)
-        dayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        spinnerDayOfWeek.adapter = dayAdapter
+        spinnerDayOfWeek.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, daysArray))
 
         spinnerFrequencyType.setOnItemClickListener { _, _, position, _ ->
             toggleFrequencyInputs(position == 0)
@@ -117,7 +115,7 @@ class AddManualEventDialogFragment : DialogFragment() {
                 toggleFrequencyInputs(true)
                 event.dayOfWeek?.let { dow ->
                     val idx = if (dow == Calendar.SUNDAY) 6 else dow - 2
-                    spinnerDayOfWeek.setSelection(idx.coerceIn(0, daysArray.size - 1))
+                    spinnerDayOfWeek.setText(daysArray[idx.coerceIn(0, daysArray.size - 1)], false)
                 }
             }
         }
@@ -140,11 +138,11 @@ class AddManualEventDialogFragment : DialogFragment() {
 
     private fun toggleFrequencyInputs(isRecurrent: Boolean) {
         if (isRecurrent) {
-            spinnerDayOfWeek.visibility = View.VISIBLE
+            spinnerDayOfWeekContainer.visibility = View.VISIBLE
             buttonSelectDate.visibility = View.GONE
             textViewSelectedDate.visibility = View.GONE
         } else {
-            spinnerDayOfWeek.visibility = View.GONE
+            spinnerDayOfWeekContainer.visibility = View.GONE
             buttonSelectDate.visibility = View.VISIBLE
             textViewSelectedDate.visibility = View.VISIBLE
         }
@@ -215,11 +213,18 @@ class AddManualEventDialogFragment : DialogFragment() {
             return
         }
 
-        val isRecurrent = spinnerFrequencyType.text.toString() == "Recurrente"
+        val isRecurrent = spinnerFrequencyType.text.toString() == frequencyOptions[0]
         val frequencyType = if (isRecurrent) ManualEvent.FREQUENCY_RECURRENT else ManualEvent.FREQUENCY_UNIQUE
         val dayOfWeek = if (isRecurrent) {
-            val idx = spinnerDayOfWeek.selectedItemPosition
-            if (idx == 6) Calendar.SUNDAY else idx + 2
+            val idx = daysArray.indexOf(spinnerDayOfWeek.text.toString())
+            when {
+                idx == 6 -> Calendar.SUNDAY
+                idx >= 0 -> idx + 2
+                else -> {
+                    Toast.makeText(context, "Selecciona el día de la semana.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
         } else null
 
         if (!isRecurrent && selectedDate == null) {

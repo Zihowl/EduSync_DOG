@@ -40,7 +40,13 @@ class DogApplication : Application() {
                 sessionManager.role = SessionManager.ROLE_ALUMNO
             }
 
-            val db = AppDatabase.getInstance(this@DogApplication, sessionManager.getDbPassphrase())
+            val passphrase = sessionManager.getDbPassphrase()
+            val verifyResult = AppDatabase.verifyOrQuarantine(this@DogApplication, passphrase)
+            if (verifyResult is AppDatabase.Companion.VerifyResult.Corrupted) {
+                sessionManager.lastCorruptionAt = System.currentTimeMillis()
+                sessionManager.lastQuarantinedDbPath = verifyResult.quarantinedPath
+            }
+            val db = AppDatabase.getInstance(this@DogApplication, passphrase)
             val repo = DogRepository(
                 db.subjectDao(),
                 db.taskDao(),
