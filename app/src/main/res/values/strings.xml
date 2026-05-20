@@ -148,4 +148,5 @@
     <string name="about_license_url">https://www.gnu.org/licenses/agpl-3.0.html</string>
     <string name="about_github">Repositorio en GitHub</string>
     <string name="about_github_url">https://github.com/Zihowl/EduSync_DOG</string>
+    <string name="about_version">Versión %1$s</string>
 </resources>

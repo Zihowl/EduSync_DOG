@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import dev.zihowl.dog.BuildConfig
 import dev.zihowl.dog.R
 import dev.zihowl.dog.databinding.ActivityAboutBinding
 
@@ -20,6 +21,8 @@ class AboutActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityAboutBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        binding.aboutVersion.text = getString(R.string.about_version, BuildConfig.VERSION_NAME)
 
         binding.aboutToolbar.setNavigationOnClickListener { finish() }
         binding.aboutLicenseButton.setOnClickListener {
