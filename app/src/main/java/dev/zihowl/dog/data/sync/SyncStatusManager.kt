@@ -79,7 +79,7 @@ class SyncStatusManager(context: Context) {
             .build()
         connectivityManager.registerNetworkCallback(networkRequest, networkCallback)
         // Estado conservador hasta recibir la primera señal real del servidor.
-        _syncStatus.value = STATUS_OFFLINE
+        _syncStatus.postValue(STATUS_OFFLINE)
     }
 
     fun unregister() {
