@@ -848,6 +848,7 @@ class MainActivity : AppCompatActivity(),
             sessionManager.selectedGroupId = -1
             sessionManager.selectedSubgroupId = -1
             sessionManager.scheduleConfigJson = null
+            sessionManager.lastBackupAt = 0L
             navigateToServerConnection()
         }
     }

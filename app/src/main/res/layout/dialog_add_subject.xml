@@ -31,6 +31,7 @@
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/textInputLayoutProfessorName"
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -42,6 +43,24 @@
                 android:layout_height="wrap_content"
                 android:hint="Docente"
                 android:inputType="textCapWords"
+                android:singleLine="true" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/textInputLayoutGroupLabel"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:visibility="gone">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editTextGroupLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Grupo (ej. 1A-1)"
+                android:inputType="textCapCharacters"
+                android:maxLength="12"
                 android:singleLine="true" />
         </com.google.android.material.textfield.TextInputLayout>
 

@@ -21,6 +21,8 @@ data class Subject(
     val sourceGroupId: Int? = null,
     /** Salón asignado a la materia oficial (para detectar cambios de salón). */
     val classroom: String? = null,
+    /** Etiqueta de grupo/subgrupo (ej. "1A-1") que el docente captura en lugar de su nombre. */
+    val groupLabel: String? = null,
     /** Identidad estable entre dispositivos: clave de fusión del respaldo. */
     val uuid: String = "",
     /** Epoch ms de la última escritura (para Última Escritura Gana). */

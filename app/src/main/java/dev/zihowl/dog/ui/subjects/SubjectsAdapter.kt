@@ -11,9 +11,8 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.Subject
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.Objects
+import dev.zihowl.dog.data.session.SessionManager
+import dev.zihowl.dog.util.ScheduleFormatter
 
 class SubjectsAdapter(
     private val onItemClick: (Subject, Int) -> Unit,
@@ -60,10 +59,12 @@ class SubjectsAdapter(
         ) {
             name.text = subject.name
             badgeOfficial.visibility = if (subject.isOfficial) View.VISIBLE else View.GONE
-            schedule.text = formatSchedule(subject.schedule)
+            schedule.text = ScheduleFormatter.format(subject.schedule, subject.classroom)
 
-            if (!subject.professorName.isNullOrEmpty()) {
-                professorName.text = subject.professorName
+            val isTeacher = SessionManager(itemView.context).role == SessionManager.ROLE_DOCENTE
+            val secondaryText = if (isTeacher) subject.groupLabel else subject.professorName
+            if (!secondaryText.isNullOrEmpty()) {
+                professorName.text = secondaryText
                 professorName.visibility = View.VISIBLE
             } else {
                 professorName.visibility = View.GONE
@@ -88,33 +89,6 @@ class SubjectsAdapter(
             }
         }
 
-        private fun formatSchedule(schedule24h: String?): String {
-            if (schedule24h.isNullOrEmpty()) return "Sin horario"
-            val lines = schedule24h.split("\n")
-            val formattedSchedule = StringBuilder()
-            for (line in lines) {
-                try {
-                    val parts = line.split(" ")
-                    val day = parts[0]
-                    val times = line.substring(day.length).trim().split(" - ")
-                    formattedSchedule.append("$day ${formatTo12Hour(times[0])} - ${formatTo12Hour(times[1])}\n")
-                } catch (e: Exception) {
-                    formattedSchedule.append("$line\n")
-                }
-            }
-            return formattedSchedule.toString().trim()
-        }
-
-        private fun formatTo12Hour(time24h: String?): String {
-            if (time24h.isNullOrEmpty()) return ""
-            return try {
-                val sdf24 = SimpleDateFormat("HH:mm", Locale.getDefault())
-                val sdf12 = SimpleDateFormat("hh:mm a", Locale.getDefault())
-                sdf12.format(Objects.requireNonNull(sdf24.parse(time24h)))
-            } catch (e: Exception) {
-                time24h
-            }
-        }
     }
 
     companion object {
@@ -126,6 +100,7 @@ class SubjectsAdapter(
             override fun areContentsTheSame(oldItem: Subject, newItem: Subject): Boolean {
                 return oldItem.name == newItem.name
                         && oldItem.professorName == newItem.professorName
+                        && oldItem.groupLabel == newItem.groupLabel
                         && oldItem.schedule == newItem.schedule
                         && oldItem.tasksPending == newItem.tasksPending
                         && oldItem.notesCount == newItem.notesCount

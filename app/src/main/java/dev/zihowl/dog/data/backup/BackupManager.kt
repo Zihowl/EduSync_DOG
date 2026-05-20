@@ -208,10 +208,13 @@ class BackupManager(
      * horario) si proviene de un dispositivo que respaldó después que este.
      */
     private fun restoreProfile(parsed: Parsed) {
-        if (parsed.profileUpdatedAt <= session.lastBackupAt) return
+        val localEmpty = session.selectedGroupId <= 0 &&
+            session.selectedSubgroupId <= 0 &&
+            session.scheduleConfigJson.isNullOrBlank()
+        if (!localEmpty && parsed.profileUpdatedAt <= session.lastBackupAt) return
         parsed.selectedGroupId?.let { session.selectedGroupId = it }
         parsed.selectedSubgroupId?.let { session.selectedSubgroupId = it }
-        session.scheduleConfigJson = parsed.scheduleConfigJson
+        parsed.scheduleConfigJson?.let { session.scheduleConfigJson = it }
     }
 
     // --- Serialización ---------------------------------------------------

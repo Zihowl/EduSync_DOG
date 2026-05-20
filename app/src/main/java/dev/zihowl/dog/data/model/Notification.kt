@@ -21,8 +21,8 @@ data class Notification(
     val title: String,
     val body: String,
     /**
-     * Uno de [TYPE_ROOM], [TYPE_SCHEDULE], [TYPE_TEACHER], [TYPE_ADDED],
-     * [TYPE_REMOVED].
+     * Uno de [TYPE_ROOM], [TYPE_SCHEDULE], [TYPE_TEACHER], [TYPE_GROUP],
+     * [TYPE_ADDED], [TYPE_REMOVED].
      */
     val type: String,
     val subjectName: String,
@@ -36,6 +36,8 @@ data class Notification(
         const val TYPE_ROOM = "ROOM"
         const val TYPE_SCHEDULE = "SCHEDULE"
         const val TYPE_TEACHER = "TEACHER"
+        /** Cambió el grupo o subgrupo asignado a la materia. */
+        const val TYPE_GROUP = "GROUP"
         /** La materia apareció en el horario publicado (mostrada). */
         const val TYPE_ADDED = "ADDED"
         /** La materia dejó de aparecer en el horario publicado (oculta). */

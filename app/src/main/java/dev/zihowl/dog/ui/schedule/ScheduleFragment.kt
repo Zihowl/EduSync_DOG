@@ -440,28 +440,19 @@ class ScheduleFragment : Fragment() {
             set(Calendar.HOUR_OF_DAY, (item.endMinutes / 60).toInt())
             set(Calendar.MINUTE, (item.endMinutes % 60).toInt())
         }
-        val locText = if (!item.location.isNullOrBlank()) " @${item.location}" else ""
+        val displayLocation = dev.zihowl.dog.util.ScheduleFormatter.formatClassroomForDisplay(item.location)
+        val locSuffix = if (!displayLocation.isNullOrBlank()) " → $displayLocation" else ""
         val isShort = height < HOUR_HEIGHT_DP * 0.75f
         val isNarrow = colWidth < 120
         val approxLineHeightDp = 14
         val maxLines = if (isShort) 1 else (height / approxLineHeightDp).toInt().coerceAtLeast(2)
+        val startStr = timeFormat.format(startCal.time)
+        val endStr = timeFormat.format(endCal.time)
 
         val eventText = when {
-            isShort -> item.name + locText
-            isNarrow -> String.format(
-                "%s%s\n%s\n%s",
-                item.name,
-                locText,
-                timeFormat.format(startCal.time),
-                timeFormat.format(endCal.time)
-            )
-            else -> String.format(
-                "%s%s\n%s - %s",
-                item.name,
-                locText,
-                timeFormat.format(startCal.time),
-                timeFormat.format(endCal.time)
-            )
+            isShort -> "${item.name} · $startStr - $endStr$locSuffix"
+            isNarrow -> "${item.name}\n$startStr\n$endStr$locSuffix"
+            else -> "${item.name}\n$startStr - $endStr$locSuffix"
         }
 
         cardView?.setContentPadding(0, 0, 0, 0)

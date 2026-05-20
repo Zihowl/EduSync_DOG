@@ -37,7 +37,7 @@ object NotificationHelper {
                 "Cambios en tu horario",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Avisa cuando cambia el salón, horario o docente de tus materias"
+                description = "Avisa cuando cambia el salón, horario, docente o grupo de tus materias"
             }
             manager.createNotificationChannel(changesChannel)
         }

@@ -78,7 +78,9 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
             when (val r = catalogClient.getGroups(baseUrl, token)) {
                 is CatalogClient.GroupsResult.Success -> {
                     allGroups = r.groups
-                    _parentGroups.value = r.groups.filter { it.parentId == null }
+                    _parentGroups.value = r.groups
+                        .filter { it.parentId == null }
+                        .sortedWith(parentGroupComparator)
                     _dragged.value = savedConfig.dragged.map { it.toRow() }
                     _stage.value = Stage.Ready
                     restoreSavedSelection()
@@ -97,7 +99,7 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun restoreSavedSelection() {
         if (selectedGroupId > 0) {
-            _subgroups.value = allGroups.filter { it.parentId == selectedGroupId }
+            _subgroups.value = allGroups.filter { it.parentId == selectedGroupId }.sortedWith(subgroupComparator)
             if (selectedSubgroupId > 0) loadPrimarySubjects()
         }
     }
@@ -105,13 +107,30 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
     fun onGroupChosen(groupId: Int) {
         selectedGroupId = groupId
         selectedSubgroupId = -1
-        _subgroups.value = allGroups.filter { it.parentId == groupId }
+        _subgroups.value = allGroups.filter { it.parentId == groupId }.sortedWith(subgroupComparator)
         _primarySubjects.value = emptyList()
     }
 
     fun onSubgroupChosen(subgroupId: Int) {
         selectedSubgroupId = subgroupId
         loadPrimarySubjects()
+    }
+
+    private val parentGroupComparator: Comparator<CatalogClient.RemoteGroup> =
+        compareBy({ it.grade ?: Int.MAX_VALUE }, { naturalKey(it.name) }, { it.name })
+
+    private val subgroupComparator: Comparator<CatalogClient.RemoteGroup> =
+        compareBy({ naturalKey(it.name) }, { it.name })
+
+    private fun naturalKey(name: String): String {
+        if (name.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (token in Regex("\\d+|\\D+").findAll(name)) {
+            val t = token.value
+            if (t.first().isDigit()) sb.append(t.padStart(6, '0'))
+            else sb.append(t.lowercase())
+        }
+        return sb.toString()
     }
 
     private fun loadPrimarySubjects() {
@@ -144,10 +163,10 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun subgroupsForParent(parentId: Int): List<CatalogClient.RemoteGroup> =
-        allGroups.filter { it.parentId == parentId }
+        allGroups.filter { it.parentId == parentId }.sortedWith(subgroupComparator)
 
     fun parentGroupsList(): List<CatalogClient.RemoteGroup> =
-        allGroups.filter { it.parentId == null }
+        allGroups.filter { it.parentId == null }.sortedWith(parentGroupComparator)
 
     /** Carga los nombres de materias publicadas de un grupo (para arrastrar). */
     fun fetchSubjectNames(groupId: Int, onResult: (List<String>?) -> Unit) {
@@ -204,8 +223,10 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
             savedConfig = config
 
             when (val r = syncer.syncForStudent()) {
-                is OfficialScheduleSyncer.Result.Success ->
+                is OfficialScheduleSyncer.Result.Success -> {
+                    loadPrimarySubjects()
                     saveResult.value = "Horario actualizado."
+                }
                 is OfficialScheduleSyncer.Result.NotConfigured ->
                     saveResult.value = "Selecciona tu grupo y subgrupo."
                 is OfficialScheduleSyncer.Result.Error ->

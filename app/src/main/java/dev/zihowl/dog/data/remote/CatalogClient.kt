@@ -27,6 +27,8 @@ class CatalogClient(
         val subjectName: String,
         val teacherName: String?,
         val classroomName: String?,
+        val buildingName: String?,
+        val groupName: String?,
         val dayOfWeek: Int,
         val startTime: String,
         val endTime: String,
@@ -83,7 +85,8 @@ class CatalogClient(
                 groupId dayOfWeek startTime endTime subgroup
                 subject { name }
                 teacher { name }
-                classroom { name }
+                classroom { name building { name } }
+                group { name }
               }
             }
         """.trimIndent()
@@ -98,7 +101,8 @@ class CatalogClient(
                 groupId dayOfWeek startTime endTime subgroup
                 subject { name }
                 teacher { name }
-                classroom { name }
+                classroom { name building { name } }
+                group { name }
               }
             }
         """.trimIndent()
@@ -117,7 +121,8 @@ class CatalogClient(
                 groupId dayOfWeek startTime endTime subgroup
                 subject { name }
                 teacher { name }
-                classroom { name }
+                classroom { name building { name } }
+                group { name }
               }
             }
         """.trimIndent()
@@ -179,6 +184,11 @@ class CatalogClient(
                     teacherName = o.optJSONObject("teacher")
                         ?.optString("name")?.takeIf { it.isNotBlank() },
                     classroomName = o.optJSONObject("classroom")
+                        ?.optString("name")?.takeIf { it.isNotBlank() },
+                    buildingName = o.optJSONObject("classroom")
+                        ?.optJSONObject("building")
+                        ?.optString("name")?.takeIf { it.isNotBlank() },
+                    groupName = o.optJSONObject("group")
                         ?.optString("name")?.takeIf { it.isNotBlank() },
                     dayOfWeek = o.optInt("dayOfWeek"),
                     startTime = o.optString("startTime"),

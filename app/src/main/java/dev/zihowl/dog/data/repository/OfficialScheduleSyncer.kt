@@ -168,6 +168,7 @@ class OfficialScheduleSyncer(
             buildChange(owner, name, Notification.TYPE_TEACHER, oldSubject.professorName, newSubject.professorName)
             buildChange(owner, name, Notification.TYPE_SCHEDULE, oldSubject.schedule, newSubject.schedule)
             buildChange(owner, name, Notification.TYPE_ROOM, oldSubject.classroom, newSubject.classroom)
+            buildChange(owner, name, Notification.TYPE_GROUP, oldSubject.groupLabel, newSubject.groupLabel)
         }
         for (name in before.keys) {
             if (name in after) continue
@@ -231,6 +232,14 @@ class OfficialScheduleSyncer(
                     "$subjectName: nuevo docente → $current"
                 } else {
                     "$subjectName: el docente cambió de $previous a $current"
+                }
+            }
+            Notification.TYPE_GROUP -> {
+                title = "Cambio de grupo"
+                body = if (previous.isBlank()) {
+                    "$subjectName: nuevo grupo → $current"
+                } else {
+                    "$subjectName: el grupo cambió de $previous a $current"
                 }
             }
             else -> {

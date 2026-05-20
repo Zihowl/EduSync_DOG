@@ -36,20 +36,33 @@ class SubjectsViewModel(private val repository: DogRepository) : ViewModel() {
         repository.allNotes.observeForever(notesObserver)
     }
 
-    fun addSubject(name: String, professorName: String, schedule: String, context: Context, owner: String = "") {
+    fun addSubject(
+        name: String,
+        professorName: String,
+        schedule: String,
+        context: Context,
+        owner: String = "",
+        groupLabel: String? = null
+    ) {
         viewModelScope.launch {
             if (repository.subjectExists(name)) {
                 Toast.makeText(context, "Ya existe una materia con ese nombre", Toast.LENGTH_LONG).show()
             } else {
-                repository.addSubject(name, professorName, schedule, owner)
+                repository.addSubject(name, professorName, schedule, owner, groupLabel)
                 Toast.makeText(context, "Materia '$name' guardada", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    fun updateSubject(subject: Subject, newName: String, newProfessorName: String, newSchedule: String) {
+    fun updateSubject(
+        subject: Subject,
+        newName: String,
+        newProfessorName: String,
+        newSchedule: String,
+        newGroupLabel: String? = subject.groupLabel
+    ) {
         viewModelScope.launch {
-            repository.updateSubject(subject, newName, newProfessorName, newSchedule)
+            repository.updateSubject(subject, newName, newProfessorName, newSchedule, newGroupLabel)
         }
     }
 

@@ -14,11 +14,13 @@ import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.Note
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.Task
+import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.ui.notes.NotesAdapter
 import dev.zihowl.dog.ui.notes.NotesViewModel
 import dev.zihowl.dog.ui.subjects.SubjectsViewModel
 import dev.zihowl.dog.ui.tasks.TasksAdapter
 import dev.zihowl.dog.ui.tasks.TasksViewModel
+import dev.zihowl.dog.util.ScheduleFormatter
 import dev.zihowl.dog.utils.AttachmentUtils
 
 class SubjectDetailFragment : Fragment() {
@@ -124,10 +126,13 @@ class SubjectDetailFragment : Fragment() {
 
     private fun updateSubjectInfo(view: View, subject: Subject) {
         view.findViewById<TextView>(R.id.detail_subject_name).text = subject.name
-        view.findViewById<TextView>(R.id.detail_schedule).text = subject.schedule
+        view.findViewById<TextView>(R.id.detail_schedule).text =
+            ScheduleFormatter.format(subject.schedule, subject.classroom)
         val professorNameTv = view.findViewById<TextView>(R.id.detail_professor_name)
-        if (!subject.professorName.isNullOrEmpty()) {
-            professorNameTv.text = subject.professorName
+        val isTeacher = SessionManager(requireContext()).role == SessionManager.ROLE_DOCENTE
+        val secondary = if (isTeacher) subject.groupLabel else subject.professorName
+        if (!secondary.isNullOrEmpty()) {
+            professorNameTv.text = secondary
             professorNameTv.visibility = View.VISIBLE
         } else {
             professorNameTv.visibility = View.GONE

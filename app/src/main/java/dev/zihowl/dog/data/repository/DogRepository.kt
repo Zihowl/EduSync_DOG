@@ -103,7 +103,13 @@ class DogRepository(
         }
     }
 
-    suspend fun addSubject(name: String, professorName: String, schedule: String, owner: String = ""): Boolean {
+    suspend fun addSubject(
+        name: String,
+        professorName: String,
+        schedule: String,
+        owner: String = "",
+        groupLabel: String? = null
+    ): Boolean {
         return withContext(Dispatchers.IO) {
             if (subjectDao.exists(name)) {
                 false
@@ -114,6 +120,7 @@ class DogRepository(
                         professorName = professorName,
                         schedule = schedule,
                         owner = owner,
+                        groupLabel = groupLabel,
                         uuid = UUID.randomUUID().toString(),
                         updatedAt = now()
                     )
@@ -123,13 +130,20 @@ class DogRepository(
         }
     }
 
-    suspend fun updateSubject(subject: Subject, newName: String, newProfessorName: String, newSchedule: String) {
+    suspend fun updateSubject(
+        subject: Subject,
+        newName: String,
+        newProfessorName: String,
+        newSchedule: String,
+        newGroupLabel: String? = subject.groupLabel
+    ) {
         withContext(Dispatchers.IO) {
             val oldName = subject.name
             val updated = subject.copy(
                 name = newName,
                 professorName = newProfessorName,
                 schedule = newSchedule,
+                groupLabel = newGroupLabel,
                 uuid = subject.uuid.ifBlank { UUID.randomUUID().toString() },
                 updatedAt = now()
             )
@@ -263,7 +277,18 @@ class DogRepository(
                 val professor = subjectSlots
                     .firstNotNullOfOrNull { it.teacherName }
                 val classroom = subjectSlots
-                    .firstNotNullOfOrNull { it.classroomName }
+                    .firstNotNullOfOrNull { slot ->
+                        slot.classroomName?.let { room ->
+                            slot.buildingName?.let { "$it:$room" } ?: room
+                        }
+                    }
+                val groupLabel = subjectSlots
+                    .firstNotNullOfOrNull { slot ->
+                        slot.groupName?.let { gName ->
+                            slot.subgroup?.takeIf { it.isNotBlank() }
+                                ?.let { sub -> "$gName-$sub" } ?: gName
+                        }
+                    }
                 subjectDao.insert(
                     Subject(
                         name = name,
@@ -272,7 +297,8 @@ class DogRepository(
                         owner = owner,
                         isOfficial = true,
                         sourceGroupId = subjectSlots.first().groupId,
-                        classroom = classroom
+                        classroom = classroom,
+                        groupLabel = groupLabel
                     )
                 )
             }
