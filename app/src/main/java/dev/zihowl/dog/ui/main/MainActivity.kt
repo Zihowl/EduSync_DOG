@@ -110,6 +110,23 @@ class MainActivity : AppCompatActivity(),
             intent.removeExtra(EXTRA_OPEN_NOTIFICATIONS)
             showNotificationsFragment()
         }
+        consumeScheduleHighlight(intent)
+    }
+
+    /**
+     * Si el Intent trae un hint de bloque (proveniente de una notificación de
+     * cambio de salón/horario/docente/reemplazo), muestra un toast con el
+     * cuerpo del aviso para que el alumno identifique el bloque exacto al
+     * mirar el horario. El highlight visual fino requiere reescribir
+     * ScheduleFragment y queda fuera de alcance; el toast resuelve el
+     * problema de "no sé cuál bloque cambió" con cambio mínimo.
+     */
+    private fun consumeScheduleHighlight(intent: android.content.Intent?) {
+        intent ?: return
+        val label = intent.getStringExtra(EXTRA_HIGHLIGHT_BLOCK_LABEL) ?: return
+        intent.removeExtra(EXTRA_HIGHLIGHT_BLOCK_KEY)
+        intent.removeExtra(EXTRA_HIGHLIGHT_BLOCK_LABEL)
+        android.widget.Toast.makeText(this, label, android.widget.Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -119,16 +136,41 @@ class MainActivity : AppCompatActivity(),
     private val notificationPermissionLauncher =
         registerForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-        ) { /* el usuario decide; sin acción adicional */ }
+        ) { isGranted -> 
+            if (!isGranted) {
+                // RQF-APP-27/28/29: Warn the user that refusing permissions breaks schedule alerts
+                android.widget.Toast.makeText(
+                    this,
+                    "Notificaciones desactivadas. No recibirás alertas de cambios de horario.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
 
     private fun requestNotificationPermissionIfNeeded() {
         if (sessionManager.isGuestMode) return
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            // Below Android 13, permission is granted at install time, but the user could disable it.
+            if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                android.widget.Toast.makeText(
+                    this,
+                    "Tus notificaciones están deshabilitadas desde ajustes. No recibirás alertas.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.POST_NOTIFICATIONS
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!granted) {
             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            android.widget.Toast.makeText(
+                this,
+                "Tus notificaciones están bloqueadas a nivel sistema. No recibirás alertas.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -140,6 +182,11 @@ class MainActivity : AppCompatActivity(),
     private fun syncOfficialSchedule() {
         if (sessionManager.isGuestMode || !sessionManager.isLoggedIn) return
         if (!::repository.isInitialized) return
+        // Asegura que el sync periódico de background siga activo y dispara
+        // un sync expedited inmediato para que los cambios publicados desde
+        // que se cerró la app aparezcan tan pronto haya red.
+        dev.zihowl.dog.data.sync.ScheduleSyncWorker.enqueuePeriodic(applicationContext)
+        dev.zihowl.dog.data.sync.ScheduleSyncWorker.enqueueNow(applicationContext)
         val weekDays = resources.getStringArray(R.array.week_days).toList()
         val syncer = dev.zihowl.dog.data.repository.OfficialScheduleSyncer(
             repository, sessionManager, weekDays,
@@ -249,11 +296,16 @@ class MainActivity : AppCompatActivity(),
             updateTitleBasedOnPage(tab)
             intent.removeExtra(EXTRA_OPEN_TAB)
         }
+        consumeScheduleHighlight(intent)
     }
 
     companion object {
         const val EXTRA_OPEN_TAB = "dev.zihowl.dog.extra.OPEN_TAB"
         const val EXTRA_OPEN_NOTIFICATIONS = "dev.zihowl.dog.extra.OPEN_NOTIFICATIONS"
+        /** slotKey del bloque a resaltar (sourceGroupId|day|HH:MM). */
+        const val EXTRA_HIGHLIGHT_BLOCK_KEY = "dev.zihowl.dog.extra.HIGHLIGHT_BLOCK_KEY"
+        /** Texto descriptivo del bloque a mostrar como toast al abrir Horario. */
+        const val EXTRA_HIGHLIGHT_BLOCK_LABEL = "dev.zihowl.dog.extra.HIGHLIGHT_BLOCK_LABEL"
         const val TAB_TASKS = 1
         const val TAB_NOTES = 2
         const val TAB_SCHEDULE = 3

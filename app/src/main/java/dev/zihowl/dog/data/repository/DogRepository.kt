@@ -6,6 +6,7 @@ import androidx.lifecycle.switchMap
 import dev.zihowl.dog.data.local.ManualEventDao
 import dev.zihowl.dog.data.local.NoteDao
 import dev.zihowl.dog.data.local.NotificationDao
+import dev.zihowl.dog.data.local.OfficialBlockDao
 import dev.zihowl.dog.data.local.SharedTaskDao
 import dev.zihowl.dog.data.local.SubjectDao
 import dev.zihowl.dog.data.local.SyncQueueDao
@@ -13,6 +14,7 @@ import dev.zihowl.dog.data.local.TaskDao
 import dev.zihowl.dog.data.model.ManualEvent
 import dev.zihowl.dog.data.model.Note
 import dev.zihowl.dog.data.model.Notification
+import dev.zihowl.dog.data.model.OfficialBlock
 import dev.zihowl.dog.data.model.SharedTaskInbox
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.SyncQueueItem
@@ -33,6 +35,7 @@ class DogRepository(
     private val syncQueueDao: SyncQueueDao,
     private val notificationDao: NotificationDao,
     private val sharedTaskDao: SharedTaskDao,
+    private val officialBlockDao: OfficialBlockDao,
     private val syncKeyProvider: (() -> ByteArray)? = null,
     initialOwner: String = ""
 ) {
@@ -254,10 +257,37 @@ class DogRepository(
             withContext(Dispatchers.IO) {
             val collisions = mutableListOf<String>()
             subjectDao.deleteAllOfficialForOwner(owner)
+            officialBlockDao.deleteAllForOwner(owner)
 
-            val bySubject = slots
-                .filter { it.subjectName !in discardedNames }
-                .groupBy { it.subjectName }
+            // Persiste el snapshot por bloque del horario publicado: la
+            // comparación a nivel de slot (sourceGroupId|day|startTime) entre
+            // sincronizaciones es lo que permite detectar reemplazos de
+            // materia y cambios de salón de un bloque específico.
+            val nonDiscarded = slots.filter { it.subjectName !in discardedNames }
+            if (nonDiscarded.isNotEmpty()) {
+                officialBlockDao.insertAll(nonDiscarded.map { slot ->
+                    OfficialBlock(
+                        owner = owner,
+                        sourceGroupId = slot.groupId,
+                        subjectId = slot.subjectId,
+                        subjectName = slot.subjectName,
+                        professorName = slot.teacherName,
+                        classroom = slot.classroomName?.let { room ->
+                            slot.buildingName?.let { "$it:$room" } ?: room
+                        },
+                        groupLabel = slot.groupName?.let { gName ->
+                            slot.subgroup?.takeIf { it.isNotBlank() }
+                                ?.let { sub -> "$gName-$sub" } ?: gName
+                        },
+                        dayOfWeek = slot.dayOfWeek,
+                        startTime = slot.startTime,
+                        endTime = slot.endTime,
+                        subgroup = slot.subgroup
+                    )
+                })
+            }
+
+            val bySubject = nonDiscarded.groupBy { it.subjectName }
 
             for ((name, subjectSlots) in bySubject) {
                 val existing = subjectDao.getByNameForOwner(name, owner)
@@ -555,6 +585,7 @@ class DogRepository(
             syncQueueDao.reassignOwner(from, to)
             notificationDao.reassignOwner(from, to)
             sharedTaskDao.reassignOwner(from, to)
+            officialBlockDao.reassignOwner(from, to)
         }
     }
 
@@ -568,6 +599,14 @@ class DogRepository(
             syncQueueDao.clearForOwner(owner)
             notificationDao.deleteByOwner(owner)
             sharedTaskDao.deleteByOwner(owner)
+            officialBlockDao.deleteByOwner(owner)
+        }
+    }
+
+    /** Snapshot por bloque del último horario oficial sincronizado. */
+    suspend fun getOfficialBlocks(owner: String): List<OfficialBlock> {
+        return withContext(Dispatchers.IO) {
+            officialBlockDao.getAllForOwner(owner)
         }
     }
 
@@ -579,6 +618,7 @@ class DogRepository(
     suspend fun clearOfficialSubjects(owner: String) {
         withContext(Dispatchers.IO) {
             subjectDao.deleteAllOfficialForOwner(owner)
+            officialBlockDao.deleteAllForOwner(owner)
         }
     }
 
@@ -604,10 +644,29 @@ class DogRepository(
      */
     suspend fun recordNotificationIfNew(notification: Notification): Boolean {
         return withContext(Dispatchers.IO) {
-            val last = notificationDao.latestValueFor(
-                notification.owner, notification.type, notification.subjectName
-            )
-            if (last == notification.newValue) {
+            // Si la notificación está asociada a un bloque específico,
+            // deduplicamos por (owner, type, blockKey) para no perder avisos
+            // cuando dos bloques de la misma materia tienen el mismo valor.
+            val last = if (notification.blockKey.isNotEmpty()) {
+                notificationDao.latestValueForBlock(
+                    notification.owner, notification.type, notification.blockKey
+                )
+            } else {
+                notificationDao.latestValueFor(
+                    notification.owner, notification.type, notification.subjectName
+                )
+            }
+            // Si entre la última notificación del mismo tipo y ahora hubo otro
+            // evento sobre el mismo bloque/materia (típicamente un TYPE_REMOVED
+            // seguido de un TYPE_ADDED al republicarse), la dedup por valor ya
+            // no aplica: el estado se "reseteó" y el alumno debe enterarse.
+            val latestType = if (notification.blockKey.isNotEmpty()) {
+                notificationDao.latestTypeForBlock(notification.owner, notification.blockKey)
+            } else {
+                notificationDao.latestTypeFor(notification.owner, notification.subjectName)
+            }
+            val stateReset = latestType != null && latestType != notification.type
+            if (!stateReset && last == notification.newValue) {
                 false
             } else {
                 notificationDao.insert(notification)

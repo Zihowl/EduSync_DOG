@@ -22,7 +22,7 @@ data class Notification(
     val body: String,
     /**
      * Uno de [TYPE_ROOM], [TYPE_SCHEDULE], [TYPE_TEACHER], [TYPE_GROUP],
-     * [TYPE_ADDED], [TYPE_REMOVED].
+     * [TYPE_ADDED], [TYPE_REMOVED], [TYPE_SUBJECT_REPLACED].
      */
     val type: String,
     val subjectName: String,
@@ -30,7 +30,13 @@ data class Notification(
     /** Valor anterior al cambio; vacío si no aplica o no había valor previo. */
     val oldValue: String = "",
     val timestamp: Long = System.currentTimeMillis(),
-    val isRead: Boolean = false
+    val isRead: Boolean = false,
+    /**
+     * Identificador estable del bloque al que aplica el cambio
+     * (`sourceGroupId|dayOfWeek|HH:MM`). Permite deep-link a Horario para
+     * resaltar exactamente el bloque que cambió.
+     */
+    val blockKey: String = ""
 ) : Serializable {
     companion object {
         const val TYPE_ROOM = "ROOM"
@@ -48,5 +54,12 @@ data class Notification(
         const val TYPE_TASK_RESPONSE = "TASK_RESPONSE"
         /** Recibiste un recordatorio (toque) sobre una tarea (RQF-APP-47). */
         const val TYPE_REMINDER = "REMINDER"
+        /**
+         * Un slot temporal (mismo grupo+día+hora) pasó a impartir otra
+         * materia. Distinto de [TYPE_ADDED] / [TYPE_REMOVED] porque mantiene
+         * la ranura horaria; útil cuando se reasignan bloques entre materias
+         * con nombre similar pero distinto profesor o clave.
+         */
+        const val TYPE_SUBJECT_REPLACED = "SUBJECT_REPLACED"
     }
 }

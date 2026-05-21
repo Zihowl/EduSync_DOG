@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.zihowl.dog.data.model.ManualEvent
 import dev.zihowl.dog.data.model.Note
 import dev.zihowl.dog.data.model.Notification
+import dev.zihowl.dog.data.model.OfficialBlock
 import dev.zihowl.dog.data.model.SharedTaskInbox
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.SyncQueueItem
@@ -18,7 +19,7 @@ import android.util.Log
 import net.sqlcipher.database.SQLiteDatabase
 import net.sqlcipher.database.SupportFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class], version = 13, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class], version = 14, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -28,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun notificationDao(): NotificationDao
     abstract fun sharedTaskDao(): SharedTaskDao
+    abstract fun officialBlockDao(): OfficialBlockDao
 
     companion object {
         @Volatile
@@ -128,6 +130,42 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v14: snapshot por bloque del horario oficial (`official_blocks`) y
+         * columna `blockKey` en notifications. Permite detectar cambios al
+         * nivel de slot (día/hora) — necesario para distinguir cambios de
+         * salón de un solo bloque y reemplazos de materia que conservan el
+         * slot. No requiere preservar datos: el snapshot se repuebla en la
+         * siguiente sincronización, y las notificaciones existentes mantienen
+         * `blockKey = ''`.
+         */
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE notifications ADD COLUMN blockKey TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS official_blocks (" +
+                        "id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, " +
+                        "owner TEXT NOT NULL, " +
+                        "sourceGroupId INTEGER NOT NULL, " +
+                        "subjectId INTEGER NOT NULL, " +
+                        "subjectName TEXT NOT NULL, " +
+                        "professorName TEXT, " +
+                        "classroom TEXT, " +
+                        "groupLabel TEXT, " +
+                        "dayOfWeek INTEGER NOT NULL, " +
+                        "startTime TEXT NOT NULL, " +
+                        "endTime TEXT NOT NULL, " +
+                        "subgroup TEXT)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_official_blocks_owner_sourceGroupId_dayOfWeek_startTime " +
+                        "ON official_blocks(owner, sourceGroupId, dayOfWeek, startTime)"
+                )
+            }
+        }
+
         private const val DB_NAME = "dog_database.db"
         private const val TAG = "AppDatabase"
 
@@ -215,7 +253,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .openHelperFactory(factory)
                     .addMigrations(
                         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12, MIGRATION_12_13
+                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
                     )
                     .fallbackToDestructiveMigration()
                     .build()

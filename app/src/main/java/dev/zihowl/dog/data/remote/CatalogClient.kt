@@ -24,6 +24,8 @@ class CatalogClient(
     /** Un bloque de horario publicado. */
     data class RemoteSlot(
         val groupId: Int,
+        /** Id estable de la materia en el servidor. 0 si el server no lo expone. */
+        val subjectId: Int,
         val subjectName: String,
         val teacherName: String?,
         val classroomName: String?,
@@ -83,7 +85,7 @@ class CatalogClient(
             query(${'$'}ids: [Int!]!) {
               GetPublishedSchedule(groupIds: ${'$'}ids) {
                 groupId dayOfWeek startTime endTime subgroup
-                subject { name }
+                subject { id name }
                 teacher { name }
                 classroom { name building { name } }
                 group { name }
@@ -99,7 +101,7 @@ class CatalogClient(
             query {
               GetMyTeacherSchedule {
                 groupId dayOfWeek startTime endTime subgroup
-                subject { name }
+                subject { id name }
                 teacher { name }
                 classroom { name building { name } }
                 group { name }
@@ -119,7 +121,7 @@ class CatalogClient(
             query {
               GetTeacherSchedules {
                 groupId dayOfWeek startTime endTime subgroup
-                subject { name }
+                subject { id name }
                 teacher { name }
                 classroom { name building { name } }
                 group { name }
@@ -175,11 +177,17 @@ class CatalogClient(
         val out = mutableListOf<RemoteSlot>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val subjectName = o.optJSONObject("subject")?.optString("name").orEmpty()
+            val subjectObj = o.optJSONObject("subject")
+            val subjectName = subjectObj?.optString("name").orEmpty()
             if (subjectName.isBlank()) continue
+            // subject.id viene como ID (string) o como int; tolerar ambas.
+            val subjectId = subjectObj?.let { so ->
+                so.optString("id").toIntOrNull() ?: so.optInt("id", 0)
+            } ?: 0
             out.add(
                 RemoteSlot(
                     groupId = o.optInt("groupId"),
+                    subjectId = subjectId,
                     subjectName = subjectName,
                     teacherName = o.optJSONObject("teacher")
                         ?.optString("name")?.takeIf { it.isNotBlank() },

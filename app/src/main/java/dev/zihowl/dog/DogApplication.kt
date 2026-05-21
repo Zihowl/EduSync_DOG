@@ -9,6 +9,7 @@ import dev.zihowl.dog.data.backup.AutoBackupTrigger
 import dev.zihowl.dog.data.local.AppDatabase
 import dev.zihowl.dog.data.repository.DogRepository
 import dev.zihowl.dog.data.session.SessionManager
+import dev.zihowl.dog.data.sync.ScheduleSyncWorker
 import dev.zihowl.dog.data.sync.SyncStatusManager
 import dev.zihowl.dog.notifications.ClassNotificationScheduler
 import dev.zihowl.dog.notifications.NotificationHelper
@@ -55,6 +56,7 @@ class DogApplication : Application() {
                 db.syncQueueDao(),
                 db.notificationDao(),
                 db.sharedTaskDao(),
+                db.officialBlockDao(),
                 syncKeyProvider = { sessionManager.getSyncAesKey() },
                 initialOwner = sessionManager.currentOwner()
             )
@@ -64,6 +66,25 @@ class DogApplication : Application() {
             ClassNotificationScheduler.scheduleNextClass(this@DogApplication)
 
             setUpAutoBackup(sessionManager)
+            setUpScheduleBackgroundSync(sessionManager)
+        }
+    }
+
+    /**
+     * Mantiene actualizado el horario oficial aun con la app cerrada
+     * (RQF-APP-27/28/29). Sin esto, los cambios publicados por el docente
+     * solo llegaban al alumno al abrir DOG, y se perdían si el servidor
+     * caía entre tanto. Combinamos un periódico (15 min) con corridas
+     * puntuales al recuperar red.
+     */
+    private fun setUpScheduleBackgroundSync(sessionManager: SessionManager) {
+        if (!sessionManager.isGuestMode && sessionManager.isLoggedIn) {
+            ScheduleSyncWorker.enqueuePeriodic(this@DogApplication)
+        }
+        syncStatusManager.addOnNetworkAvailableListener {
+            if (!sessionManager.isGuestMode && sessionManager.isLoggedIn) {
+                ScheduleSyncWorker.enqueueNow(this@DogApplication)
+            }
         }
     }
 

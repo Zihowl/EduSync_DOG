@@ -111,10 +111,14 @@ fun PerformanceScreen(tasks: List<Task>) {
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
 
     val defaultEnd = remember { System.currentTimeMillis() }
+    // Rango por defecto amplio (1 año atrás): el módulo aplica a alumnos y
+    // docentes; tareas antiguas o sin fecha quedaban invisibles con la
+    // ventana original de 30 días, dando la impresión de que Rendimiento "no
+    // funciona". El usuario puede acotar manualmente desde el selector.
     val defaultStart = remember {
         Calendar.getInstance().apply {
             timeInMillis = defaultEnd
-            add(Calendar.DAY_OF_YEAR, -29)
+            add(Calendar.YEAR, -1)
         }.timeInMillis
     }
 
@@ -138,9 +142,22 @@ fun PerformanceScreen(tasks: List<Task>) {
         ).show()
     }
 
+    // Tareas sin fecha de entrega no deben "desaparecer" del rendimiento:
+    // - Las pendientes sin fecha cuentan como vigentes en cualquier rango
+    //   que termine hoy o después.
+    // - Las completadas/no completadas sin fecha se ubican por su última
+    //   escritura (`updatedAt`), que aproxima cuándo cambiaron de estado.
+    val nowMs = System.currentTimeMillis()
     val filtered = tasks.filter { task ->
-        val due = task.dueDate?.time ?: return@filter false
-        due in startDate..endDate
+        val due = task.dueDate?.time
+        if (due != null) return@filter due in startDate..endDate
+        when (task.status) {
+            Task.STATUS_PENDING -> endDate >= nowMs
+            else -> {
+                val proxy = if (task.updatedAt > 0L) task.updatedAt else nowMs
+                proxy in startDate..endDate
+            }
+        }
     }
 
     val total = filtered.size

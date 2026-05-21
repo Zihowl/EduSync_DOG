@@ -31,6 +31,30 @@ interface NotificationDao {
     )
     fun latestValueFor(owner: String, type: String, subjectName: String): String?
 
+    /**
+     * Variante a nivel de bloque: dedup por slot temporal exacto. Necesario
+     * cuando dos bloques de la misma materia cambian con valores distintos
+     * (o iguales) en el mismo sync y queremos un aviso por bloque, no uno
+     * solo por materia.
+     */
+    @Query(
+        "SELECT newValue FROM notifications WHERE owner = :owner AND type = :type " +
+            "AND blockKey = :blockKey ORDER BY timestamp DESC LIMIT 1"
+    )
+    fun latestValueForBlock(owner: String, type: String, blockKey: String): String?
+
+    @Query(
+        "SELECT type FROM notifications WHERE owner = :owner AND subjectName = :subjectName " +
+            "ORDER BY timestamp DESC LIMIT 1"
+    )
+    fun latestTypeFor(owner: String, subjectName: String): String?
+
+    @Query(
+        "SELECT type FROM notifications WHERE owner = :owner AND blockKey = :blockKey " +
+            "ORDER BY timestamp DESC LIMIT 1"
+    )
+    fun latestTypeForBlock(owner: String, blockKey: String): String?
+
     @Query("UPDATE notifications SET isRead = 1 WHERE owner = :owner")
     fun markAllReadForOwner(owner: String): Int
 

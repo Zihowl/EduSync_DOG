@@ -181,6 +181,19 @@ class SessionManager(context: Context) {
     /** Propietario actual de los datos: la cuenta si hay sesión, o invitado. */
     fun currentOwner(): String = accountKey?.takeIf { it.isNotBlank() } ?: GUEST_KEY
 
+    /**
+     * Marca si el horario oficial ya se materializó al menos una vez para
+     * [owner]. Permite distinguir "primer arranque" (no notificar) de
+     * "estado oculto" (sí notificar al republicar). Scope por owner para
+     * no mezclar cuentas en el mismo dispositivo.
+     */
+    fun hasSyncedScheduleFor(owner: String): Boolean =
+        prefs.getBoolean("schedule_synced_once_$owner", false)
+
+    fun markScheduleSyncedFor(owner: String) {
+        prefs.edit().putBoolean("schedule_synced_once_$owner", true).apply()
+    }
+
     fun getDbPassphrase(): ByteArray {
         var passphrase = prefs.getString(KEY_DB_PASSPHRASE, null)
         if (passphrase == null) {

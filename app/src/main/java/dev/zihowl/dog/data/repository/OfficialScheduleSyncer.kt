@@ -2,10 +2,11 @@ package dev.zihowl.dog.data.repository
 
 import android.content.Context
 import dev.zihowl.dog.data.model.Notification
-import dev.zihowl.dog.data.model.Subject
+import dev.zihowl.dog.data.model.OfficialBlock
 import dev.zihowl.dog.data.remote.CatalogClient
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.notifications.NotificationHelper
+import dev.zihowl.dog.util.ScheduleFormatter
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,8 +65,17 @@ data class ScheduleConfig(
  *
  * Además detecta los cambios de salón, horario o docente entre el estado
  * local previo y el recién descargado, y genera las notificaciones
- * correspondientes (RQF-APP-27/28/29). Como el estado previo vive persistido
- * en Room, la detección es offline-first: los cambios ocurridos mientras el
+ * correspondientes (RQF-APP-27/28/29). La detección se hace a nivel de
+ * **bloque** (slot temporal `sourceGroupId|dayOfWeek|HH:MM`), de modo que:
+ * - un cambio de salón identifica el bloque exacto (día/hora), no solo la
+ *   materia;
+ * - el reemplazo de la materia que ocupa un slot se distingue de la
+ *   adición/eliminación pura;
+ * - dos profesores distintos enseñando una materia con nombre común no
+ *   colisionan, porque la clave de comparación incluye el slot.
+ *
+ * Como el snapshot por bloque vive persistido en Room (`official_blocks`),
+ * la detección es offline-first: los cambios ocurridos mientras el
  * dispositivo estuvo sin servidor se notifican en la primera sincronización
  * exitosa tras recuperar el acceso.
  *
@@ -107,8 +117,6 @@ class OfficialScheduleSyncer(
         }
 
         val combined = combineStudentSlots(slots, groupId, subgroupId, config)
-        // Se pasan las materias descartadas para no notificar como "eliminada
-        // por el servidor" una materia que el propio alumno ocultó.
         applyAndNotify(combined, config.discarded)
         return Result.Success
     }
@@ -129,57 +137,145 @@ class OfficialScheduleSyncer(
     }
 
     /**
-     * Materializa las materias oficiales y, comparando contra el estado
-     * previo, genera notificaciones por cada cambio de salón, horario o
-     * docente detectado.
+     * Materializa el snapshot por bloque y, comparando contra el snapshot
+     * previo, emite notificaciones precisas a nivel de bloque.
      */
     private suspend fun applyAndNotify(
         slots: List<CatalogClient.RemoteSlot>,
         discardedNames: Set<String>
     ) {
         val owner = session.currentOwner()
-        val before = repository.getOfficialSubjects(owner).associateBy { it.name }
+        val firstSync = !session.hasSyncedScheduleFor(owner)
+        val before = repository.getOfficialBlocks(owner).associateBy { it.slotKey() }
         repository.syncOfficialSubjects(slots, discardedNames, owner, weekDays)
-        val after = repository.getOfficialSubjects(owner).associateBy { it.name }
+        val after = repository.getOfficialBlocks(owner).associateBy { it.slotKey() }
+        if (firstSync) {
+            // Bootstrap: solo materializamos, no notificamos para no inundar
+            // al usuario con un aviso por cada materia de su horario.
+            session.markScheduleSyncedFor(owner)
+            return
+        }
         detectChanges(before, after, owner, discardedNames)
     }
 
-    /**
-     * Compara el estado previo y el recién descargado para emitir
-     * notificaciones precisas: materias añadidas/eliminadas del horario
-     * publicado y cambios de salón, docente u horario.
-     */
     private suspend fun detectChanges(
-        before: Map<String, Subject>,
-        after: Map<String, Subject>,
+        before: Map<String, OfficialBlock>,
+        after: Map<String, OfficialBlock>,
         owner: String,
         discardedNames: Set<String>
     ) {
-        // Primera materialización: no hay estado previo con qué comparar, así
-        // que la importación inicial no genera avisos.
-        if (before.isEmpty()) return
+        val removedSubjects = mutableSetOf<String>()
+        val addedSubjects = mutableSetOf<String>()
+        val newSlots = mutableListOf<OfficialBlock>()
 
-        for ((name, newSubject) in after) {
-            val oldSubject = before[name]
-            if (oldSubject == null) {
-                buildPresence(owner, name, Notification.TYPE_ADDED)
+        for ((slotKey, newBlock) in after) {
+            val oldBlock = before[slotKey]
+            if (oldBlock == null) {
+                // Slot nuevo. Puede ser una materia totalmente nueva, un
+                // bloque adicional de una materia existente, o el destino
+                // de un bloque que se movió de hora (lo emparejamos abajo).
+                addedSubjects.add(newBlock.subjectName)
+                newSlots.add(newBlock)
                 continue
             }
-            buildChange(owner, name, Notification.TYPE_TEACHER, oldSubject.professorName, newSubject.professorName)
-            buildChange(owner, name, Notification.TYPE_SCHEDULE, oldSubject.schedule, newSubject.schedule)
-            buildChange(owner, name, Notification.TYPE_ROOM, oldSubject.classroom, newSubject.classroom)
-            buildChange(owner, name, Notification.TYPE_GROUP, oldSubject.groupLabel, newSubject.groupLabel)
+
+            if (oldBlock.subjectName != newBlock.subjectName ||
+                (oldBlock.subjectId != 0 && newBlock.subjectId != 0 &&
+                    oldBlock.subjectId != newBlock.subjectId)
+            ) {
+                // El mismo slot temporal ahora imparte otra materia. Es el
+                // caso típico que confunde al alumno cuando hay dos profes
+                // distintos con materias de nombre parecido: aquí se hace
+                // explícito qué se reemplazó, con quién, en qué día/hora.
+                buildSubjectReplaced(owner, oldBlock, newBlock)
+                continue
+            }
+
+            // Misma materia en el slot: detectar cambios de docente / salón /
+            // grupo / hora de fin. El horario general (inicio) no cambia porque
+            // la clave es day+start.
+            buildChange(
+                owner, newBlock, Notification.TYPE_TEACHER,
+                oldBlock.professorName, newBlock.professorName
+            )
+            buildChange(
+                owner, newBlock, Notification.TYPE_ROOM,
+                oldBlock.classroom, newBlock.classroom
+            )
+            buildChange(
+                owner, newBlock, Notification.TYPE_GROUP,
+                oldBlock.groupLabel, newBlock.groupLabel
+            )
+            // Si todo lo demás es igual pero ampliaron o acortaron la hora de fin
+            buildChange(
+                owner, newBlock, Notification.TYPE_SCHEDULE,
+                oldBlock.endTime.take(5), newBlock.endTime.take(5)
+            )
         }
-        for (name in before.keys) {
-            if (name in after) continue
-            // Excluye las materias que el propio alumno descartó: su
-            // desaparición no es un cambio del servidor.
-            if (name in discardedNames) continue
+
+        // Slots desaparecidos. Antes de tratarlos como eliminación, intentar
+        // emparejarlos con slots nuevos de la misma materia: si existe un
+        // nuevo bloque para esa materia, es un cambio de horario (el bloque
+        // se movió de día/hora), no una eliminación.
+        val afterSubjects = after.values.map { it.subjectName }.toSet()
+        val unmatchedNewBySubject = newSlots.groupByTo(mutableMapOf()) { it.subjectName }
+        for ((slotKey, oldBlock) in before) {
+            if (slotKey in after) continue
+            if (oldBlock.subjectName in discardedNames) continue
+
+            val candidates = unmatchedNewBySubject[oldBlock.subjectName]
+            val match = candidates?.let { list ->
+                // Preferir un nuevo bloque del mismo día; si no, cualquiera.
+                val sameDayIdx = list.indexOfFirst { it.dayOfWeek == oldBlock.dayOfWeek }
+                val idx = if (sameDayIdx >= 0) sameDayIdx else 0
+                list.removeAt(idx)
+            }
+            if (match != null) {
+                buildBlockMoved(owner, oldBlock, match)
+                addedSubjects.remove(oldBlock.subjectName)
+                continue
+            }
+
+            if (oldBlock.subjectName in afterSubjects) {
+                buildBlockRemoved(owner, oldBlock)
+            } else {
+                removedSubjects.add(oldBlock.subjectName)
+            }
+        }
+
+        // Materias completamente nuevas / completamente eliminadas: emitir
+        // un único aviso por materia, no uno por bloque.
+        val beforeSubjects = before.values.map { it.subjectName }.toSet()
+        for (name in addedSubjects) {
+            if (name !in beforeSubjects) buildPresence(owner, name, Notification.TYPE_ADDED)
+        }
+        for (name in removedSubjects) {
             buildPresence(owner, name, Notification.TYPE_REMOVED)
         }
     }
 
-    /** Notificación de materia añadida o eliminada del horario publicado. */
+    /** Un bloque se movió de día/hora dentro de la misma materia. */
+    private suspend fun buildBlockMoved(
+        owner: String,
+        oldBlock: OfficialBlock,
+        newBlock: OfficialBlock
+    ) {
+        val oldSlot = describeSlot(oldBlock)
+        val newSlot = describeSlot(newBlock)
+        val notification = Notification(
+            owner = owner,
+            title = "Cambio de horario — ${newBlock.subjectName}",
+            body = "El bloque pasó de $oldSlot a $newSlot.",
+            type = Notification.TYPE_SCHEDULE,
+            subjectName = newBlock.subjectName,
+            newValue = newBlock.slotKey(),
+            oldValue = oldBlock.slotKey(),
+            blockKey = newBlock.slotKey()
+        )
+        emit(notification)
+    }
+
+    /** Notificación de materia añadida o eliminada por completo del horario. */
     private suspend fun buildPresence(owner: String, subjectName: String, type: String) {
         val title: String
         val body: String
@@ -198,15 +294,62 @@ class OfficialScheduleSyncer(
             subjectName = subjectName,
             newValue = subjectName
         )
-        val inserted = repository.recordNotificationIfNew(notification)
-        if (inserted) {
-            appContext?.let { NotificationHelper.notifyScheduleChange(it, notification) }
-        }
+        emit(notification)
     }
 
+    /** Un bloque específico desapareció (la materia conserva otros bloques). */
+    private suspend fun buildBlockRemoved(owner: String, oldBlock: OfficialBlock) {
+        val slot = describeSlot(oldBlock)
+        val notification = Notification(
+            owner = owner,
+            title = "Cambio de horario — ${oldBlock.subjectName}",
+            body = "Se quitó el bloque $slot.",
+            type = Notification.TYPE_SCHEDULE,
+            subjectName = oldBlock.subjectName,
+            newValue = "",
+            oldValue = slot,
+            blockKey = oldBlock.slotKey()
+        )
+        emit(notification)
+    }
+
+    /** Reemplazo de la materia que ocupa un mismo slot. */
+    private suspend fun buildSubjectReplaced(
+        owner: String,
+        oldBlock: OfficialBlock,
+        newBlock: OfficialBlock
+    ) {
+        val slot = describeSlot(newBlock)
+        val oldTeacher = oldBlock.professorName?.takeIf { it.isNotBlank() }
+        val newTeacher = newBlock.professorName?.takeIf { it.isNotBlank() }
+        val teacherTag = when {
+            oldTeacher != null && newTeacher != null && oldTeacher != newTeacher ->
+                " (con $newTeacher en lugar de $oldTeacher)"
+            newTeacher != null -> " (imparte $newTeacher)"
+            else -> ""
+        }
+        val notification = Notification(
+            owner = owner,
+            title = "Cambio de materia — $slot",
+            body = "El bloque $slot pasó de \"${oldBlock.subjectName}\" a " +
+                "\"${newBlock.subjectName}\"$teacherTag.",
+            type = Notification.TYPE_SUBJECT_REPLACED,
+            subjectName = newBlock.subjectName,
+            newValue = newBlock.subjectName,
+            oldValue = oldBlock.subjectName,
+            blockKey = newBlock.slotKey()
+        )
+        emit(notification)
+    }
+
+    /**
+     * Cambio de salón, docente o grupo en un slot existente. Construye un
+     * cuerpo que identifica el bloque exacto (día + hora + grupo) para que
+     * el alumno sepa cuál materia/bloque cambió.
+     */
     private suspend fun buildChange(
         owner: String,
-        subjectName: String,
+        block: OfficialBlock,
         type: String,
         oldValue: String?,
         newValue: String?
@@ -215,57 +358,52 @@ class OfficialScheduleSyncer(
         val previous = oldValue.orEmpty()
         if (previous == current) return
 
+        val slot = describeSlot(block)
+        val subject = block.subjectName
         val title: String
         val body: String
         when (type) {
             Notification.TYPE_ROOM -> {
-                title = "Cambio de salón"
-                body = if (previous.isBlank()) {
-                    "$subjectName: nuevo salón → $current"
+                title = "Cambio de salón — $subject"
+                val previousDisplay = ScheduleFormatter.formatClassroomForDisplay(previous).orEmpty()
+                val currentDisplay = ScheduleFormatter.formatClassroomForDisplay(current) ?: current
+                body = if (previousDisplay.isBlank()) {
+                    "$slot: nuevo salón → $currentDisplay"
                 } else {
-                    "$subjectName: el salón cambió de $previous a $current"
+                    "$slot: salón $previousDisplay → $currentDisplay"
                 }
             }
             Notification.TYPE_TEACHER -> {
-                title = "Cambio de docente"
+                title = "Cambio de docente — $subject"
                 body = if (previous.isBlank()) {
-                    "$subjectName: nuevo docente → $current"
+                    "$slot: nuevo docente → $current"
                 } else {
-                    "$subjectName: el docente cambió de $previous a $current"
+                    "$slot: docente $previous → $current"
                 }
             }
             Notification.TYPE_GROUP -> {
-                title = "Cambio de grupo"
+                title = "Cambio de grupo — $subject"
                 body = if (previous.isBlank()) {
-                    "$subjectName: nuevo grupo → $current"
+                    "$slot: nuevo grupo → $current"
                 } else {
-                    "$subjectName: el grupo cambió de $previous a $current"
+                    "$slot: grupo $previous → $current"
                 }
             }
-            else -> {
-                title = "Cambio de horario"
+            Notification.TYPE_SCHEDULE -> {
+                title = "Cambio de horario — $subject"
+                val day = weekDays.getOrNull(block.dayOfWeek - 1)?.takeIf { it.isNotBlank() }
+                    ?: "Día ${block.dayOfWeek}"
+                val start = block.startTime.take(5)
+                val slotStart = if (start.isNotBlank()) "$day $start" else day
+                val group = block.groupLabel?.takeIf { it.isNotBlank() }
+                val slotDesc = if (group != null) "$slotStart · $group" else slotStart
                 body = if (previous.isBlank()) {
-                    "$subjectName: nuevo horario →\n$current"
+                    "$slotDesc: hora de fin → $current"
                 } else {
-                    // Solo se reportan los bloques que realmente cambiaron, no
-                    // todo el horario de la materia.
-                    val oldBlocks = previous.split("\n").filter { it.isNotBlank() }
-                    val newBlocks = current.split("\n").filter { it.isNotBlank() }
-                    val removed = oldBlocks - newBlocks.toSet()
-                    val added = newBlocks - oldBlocks.toSet()
-                    buildString {
-                        append("$subjectName: el horario cambió.")
-                        if (removed.isNotEmpty()) {
-                            append("\nAntes: ")
-                            append(removed.joinToString(" · "))
-                        }
-                        if (added.isNotEmpty()) {
-                            append("\nAhora: ")
-                            append(added.joinToString(" · "))
-                        }
-                    }
+                    "$slotDesc: hora de fin $previous → $current"
                 }
             }
+            else -> return
         }
 
         val notification = Notification(
@@ -273,15 +411,40 @@ class OfficialScheduleSyncer(
             title = title,
             body = body,
             type = type,
-            subjectName = subjectName,
+            subjectName = subject,
             newValue = current,
-            oldValue = previous
+            oldValue = previous,
+            blockKey = block.slotKey()
         )
-        // recordNotificationIfNew deduplica contra el último valor conocido:
-        // reconexiones repetidas no repiten el aviso.
+        emit(notification)
+    }
+
+    /** "Lun 09:00–11:00 · 1A-1" o equivalente, según los datos disponibles. */
+    private fun describeSlot(block: OfficialBlock): String {
+        val day = weekDays.getOrNull(block.dayOfWeek - 1)?.takeIf { it.isNotBlank() }
+            ?: "Día ${block.dayOfWeek}"
+        val start = block.startTime.take(5)
+        val end = block.endTime.take(5)
+        val group = block.groupLabel?.takeIf { it.isNotBlank() }
+        val base = if (start.isNotBlank() && end.isNotBlank()) {
+            "$day $start–$end"
+        } else {
+            day
+        }
+        return if (group != null) "$base · $group" else base
+    }
+
+    private suspend fun emit(notification: Notification) {
         val inserted = repository.recordNotificationIfNew(notification)
         if (inserted) {
-            appContext?.let { NotificationHelper.notifyScheduleChange(it, notification) }
+            if (appContext != null) {
+                NotificationHelper.notifyScheduleChange(appContext, notification)
+                // Retraso de 1500ms (1.5s) para evadir límite drástico de Android de max. 1 por segundo
+                // por canal. (Muting recently noisy flag)
+                kotlinx.coroutines.delay(1500)
+            } else {
+                android.util.Log.e("ScheduleSyncer", "appContext is null; cannot show system notification for: ${notification.title}")
+            }
         }
     }
 
