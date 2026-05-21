@@ -246,6 +246,16 @@ class OfficialScheduleSyncer(
         // Materias completamente nuevas / completamente eliminadas: emitir
         // un único aviso por materia, no uno por bloque.
         val beforeSubjects = before.values.map { it.subjectName }.toSet()
+
+        // Bloques nuevos de materias que ya existían (ej. publicar un bloque oculto)
+        for ((_, blocks) in unmatchedNewBySubject) {
+            for (newBlock in blocks) {
+                if (newBlock.subjectName in beforeSubjects) {
+                    buildBlockAdded(owner, newBlock)
+                }
+            }
+        }
+
         for (name in addedSubjects) {
             if (name !in beforeSubjects) buildPresence(owner, name, Notification.TYPE_ADDED)
         }
@@ -322,16 +332,42 @@ class OfficialScheduleSyncer(
 
     /** Un bloque específico desapareció (la materia conserva otros bloques). */
     private suspend fun buildBlockRemoved(owner: String, oldBlock: OfficialBlock) {
-        val slot = describeSlot(oldBlock)
+        val slotNoGroup = describeSlotNoGroup(oldBlock)
+        val group = oldBlock.groupLabel?.takeIf { it.isNotBlank() }
+        val title = if (group != null)
+            "Cambio de horario — ${oldBlock.subjectName} · $group"
+        else
+            "Cambio de horario — ${oldBlock.subjectName}"
         val notification = Notification(
             owner = owner,
-            title = "Cambio de horario — ${oldBlock.subjectName}",
-            body = "Se quitó el bloque $slot.",
+            title = title,
+            body = "Se quitó el bloque $slotNoGroup.",
             type = Notification.TYPE_SCHEDULE,
             subjectName = oldBlock.subjectName,
             newValue = "",
-            oldValue = slot,
+            oldValue = describeSlot(oldBlock),
             blockKey = oldBlock.slotKey()
+        )
+        emit(notification)
+    }
+
+    /** Un bloque específico apareció (la materia ya tenía otros bloques). */
+    private suspend fun buildBlockAdded(owner: String, newBlock: OfficialBlock) {
+        val slotNoGroup = describeSlotNoGroup(newBlock)
+        val group = newBlock.groupLabel?.takeIf { it.isNotBlank() }
+        val title = if (group != null)
+            "Cambio de horario — ${newBlock.subjectName} · $group"
+        else
+            "Cambio de horario — ${newBlock.subjectName}"
+        val notification = Notification(
+            owner = owner,
+            title = title,
+            body = "Se añadió el bloque $slotNoGroup.",
+            type = Notification.TYPE_SCHEDULE,
+            subjectName = newBlock.subjectName,
+            newValue = describeSlot(newBlock),
+            oldValue = "",
+            blockKey = newBlock.slotKey()
         )
         emit(notification)
     }
@@ -457,6 +493,14 @@ class OfficialScheduleSyncer(
             day
         }
         return if (group != null) "$base · $group" else base
+    }
+
+    private fun describeSlotNoGroup(block: OfficialBlock): String {
+        val day = weekDays.getOrNull(block.dayOfWeek - 1)?.takeIf { it.isNotBlank() }
+            ?: "Día ${block.dayOfWeek}"
+        val start = block.startTime.take(5)
+        val end = block.endTime.take(5)
+        return if (start.isNotBlank() && end.isNotBlank()) "$day $start–$end" else day
     }
 
     private suspend fun emit(notification: Notification) {
