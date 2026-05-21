@@ -260,19 +260,42 @@ class OfficialScheduleSyncer(
         oldBlock: OfficialBlock,
         newBlock: OfficialBlock
     ) {
-        val oldSlot = describeSlot(oldBlock)
-        val newSlot = describeSlot(newBlock)
-        val notification = Notification(
-            owner = owner,
-            title = "Cambio de horario — ${newBlock.subjectName}",
-            body = "El bloque pasó de $oldSlot a $newSlot.",
+        val oldStart = oldBlock.startTime.take(5)
+        val newStart = newBlock.startTime.take(5)
+        val oldEnd = oldBlock.endTime.take(5)
+        val newEnd = newBlock.endTime.take(5)
+
+        val group = newBlock.groupLabel?.takeIf { it.isNotBlank() }
+        val title = if (group != null)
+            "Cambio de horario — ${newBlock.subjectName} · $group"
+        else
+            "Cambio de horario — ${newBlock.subjectName}"
+
+        val body: String
+        if (oldBlock.dayOfWeek == newBlock.dayOfWeek) {
+            val day = weekDays.getOrNull(newBlock.dayOfWeek - 1)?.takeIf { it.isNotBlank() }
+                ?: "Día ${newBlock.dayOfWeek}"
+            body = when {
+                oldStart != newStart && oldEnd != newEnd ->
+                    "$day: horario $oldStart–$oldEnd → $newStart–$newEnd"
+                oldStart != newStart ->
+                    "$day: hora de inicio $oldStart → $newStart"
+                else ->
+                    "$day: hora de fin $oldEnd → $newEnd"
+            }
+        } else {
+            val oldSlot = describeSlot(oldBlock)
+            val newSlot = describeSlot(newBlock)
+            body = "El bloque pasó de $oldSlot a $newSlot."
+        }
+
+        emit(Notification(
+            owner = owner, title = title, body = body,
             type = Notification.TYPE_SCHEDULE,
             subjectName = newBlock.subjectName,
-            newValue = newBlock.slotKey(),
-            oldValue = oldBlock.slotKey(),
+            newValue = newBlock.slotKey(), oldValue = oldBlock.slotKey(),
             blockKey = newBlock.slotKey()
-        )
-        emit(notification)
+        ))
     }
 
     /** Notificación de materia añadida o eliminada por completo del horario. */
@@ -390,17 +413,19 @@ class OfficialScheduleSyncer(
                 }
             }
             Notification.TYPE_SCHEDULE -> {
-                title = "Cambio de horario — $subject"
+                val group = block.groupLabel?.takeIf { it.isNotBlank() }
+                title = if (group != null)
+                    "Cambio de horario — $subject · $group"
+                else
+                    "Cambio de horario — $subject"
                 val day = weekDays.getOrNull(block.dayOfWeek - 1)?.takeIf { it.isNotBlank() }
                     ?: "Día ${block.dayOfWeek}"
                 val start = block.startTime.take(5)
-                val slotStart = if (start.isNotBlank()) "$day $start" else day
-                val group = block.groupLabel?.takeIf { it.isNotBlank() }
-                val slotDesc = if (group != null) "$slotStart · $group" else slotStart
+                val slotPrefix = if (start.isNotBlank()) "$day $start" else day
                 body = if (previous.isBlank()) {
-                    "$slotDesc: hora de fin → $current"
+                    "$slotPrefix: hora de fin → $current"
                 } else {
-                    "$slotDesc: hora de fin $previous → $current"
+                    "$slotPrefix: hora de fin $previous → $current"
                 }
             }
             else -> return
