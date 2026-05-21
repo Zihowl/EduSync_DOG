@@ -162,6 +162,7 @@ class AddSubjectDialogFragment : DialogFragment() {
 
         val picker = MaterialTimePicker.Builder()
             .setTimeFormat(TimeFormat.CLOCK_12H)
+            .setInputMode(MaterialTimePicker.INPUT_MODE_KEYBOARD)
             .setHour(hour)
             .setMinute(minute)
             .setTitleText("Seleccionar hora")

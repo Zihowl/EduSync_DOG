@@ -170,6 +170,7 @@ class AddManualEventDialogFragment : DialogFragment() {
         val parts = existing.split(":")
         val picker = MaterialTimePicker.Builder()
             .setTimeFormat(TimeFormat.CLOCK_12H)
+            .setInputMode(MaterialTimePicker.INPUT_MODE_KEYBOARD)
             .setHour(parts[0].toInt())
             .setMinute(parts[1].toInt())
             .setTitleText("Seleccionar hora")
