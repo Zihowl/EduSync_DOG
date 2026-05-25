@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">DOG</string>
+    <string name="material_timepicker_select_time" translatable="false"> </string>
+    <string name="material_timepicker_enter_time" translatable="false"> </string>
     <string name="title_activity_main">MainActivity</string>
     <string name="navigation_drawer_open">Open navigation drawer</string>
     <string name="navigation_drawer_close">Close navigation drawer</string>
