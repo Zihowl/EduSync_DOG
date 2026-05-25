@@ -5,12 +5,14 @@ import android.os.Bundle
 import android.util.Patterns
 import android.view.View
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.ServerHealthClient
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.databinding.ActivityServerConnectionBinding
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import dev.zihowl.dog.ui.login.LoginActivity
 import dev.zihowl.dog.ui.main.MainActivity
 import kotlinx.coroutines.launch
@@ -26,6 +28,7 @@ class ServerConnectionActivity : AppCompatActivity() {
     private val healthClient = ServerHealthClient()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         val sessionManager = SessionManager(this)
@@ -36,6 +39,7 @@ class ServerConnectionActivity : AppCompatActivity() {
 
         binding = ActivityServerConnectionBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.applySystemBarsPadding()
 
         sessionManager.serverBaseUrl?.let { binding.urlInput.setText(it) }
 

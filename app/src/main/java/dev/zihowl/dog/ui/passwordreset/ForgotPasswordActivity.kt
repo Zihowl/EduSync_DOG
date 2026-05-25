@@ -4,12 +4,14 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Patterns
 import android.view.View
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.AuthClient
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.databinding.ActivityForgotPasswordBinding
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import kotlinx.coroutines.launch
 
 /**
@@ -24,9 +26,11 @@ class ForgotPasswordActivity : AppCompatActivity() {
     private val authClient = AuthClient()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityForgotPasswordBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.applySystemBarsPadding()
         session = SessionManager(this)
 
         binding.sendCodeButton.setOnClickListener { attemptRequest() }

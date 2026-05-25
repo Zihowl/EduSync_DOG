@@ -52,9 +52,9 @@
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.DOG.MaterialAlertDialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.DOG.MaterialAlertDialog</item>
 
-        <!-- System bars: solid surface (not transparent) so they don't look light -->
-        <item name="android:statusBarColor">@color/surface</item>
-        <item name="android:navigationBarColor">@color/surface</item>
+        <!-- System bars: transparent so the app renders edge-to-edge on Android 15+ -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="q">false</item>

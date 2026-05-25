@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.util.Patterns
 import android.view.View
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -16,6 +17,7 @@ import dev.zihowl.dog.data.remote.AuthClient
 import dev.zihowl.dog.data.session.RoleMapper
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.databinding.ActivityLoginBinding
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import dev.zihowl.dog.ui.main.MainActivity
 import dev.zihowl.dog.ui.passwordreset.ForgotPasswordActivity
 import dev.zihowl.dog.ui.register.RegisterActivity
@@ -31,9 +33,11 @@ class LoginActivity : AppCompatActivity() {
     private var lockoutTimer: CountDownTimer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.applySystemBarsPadding()
         session = SessionManager(this)
 
         val host = dev.zihowl.dog.utils.ServerUrlFormatter.displayHost(session.serverBaseUrl)

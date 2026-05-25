@@ -5,12 +5,14 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.view.View
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.AuthClient
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.databinding.ActivityResetPasswordBinding
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import dev.zihowl.dog.ui.login.LoginActivity
 import dev.zihowl.dog.util.PasswordPolicy
 import kotlinx.coroutines.launch
@@ -30,9 +32,11 @@ class ResetPasswordActivity : AppCompatActivity() {
     private var codeVerified = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityResetPasswordBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.applySystemBarsPadding()
         session = SessionManager(this)
 
         val token = session.pendingResetToken

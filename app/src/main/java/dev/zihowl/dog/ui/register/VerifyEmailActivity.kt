@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.view.View
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.zihowl.dog.R
@@ -11,6 +12,7 @@ import dev.zihowl.dog.data.remote.AuthClient
 import dev.zihowl.dog.data.session.RoleMapper
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.databinding.ActivityVerifyEmailBinding
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import dev.zihowl.dog.ui.login.LoginActivity
 import dev.zihowl.dog.ui.main.MainActivity
 import kotlinx.coroutines.launch
@@ -24,9 +26,11 @@ class VerifyEmailActivity : AppCompatActivity() {
     private var expirationTimer: CountDownTimer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityVerifyEmailBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.applySystemBarsPadding()
         session = SessionManager(this)
 
         val token = session.pendingVerificationToken

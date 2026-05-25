@@ -10,10 +10,15 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.ViewModelProvider
@@ -72,7 +77,45 @@ class MainActivity : AppCompatActivity(),
     /** Clase del fragmento actualmente mostrado en `fragment_container`, o null si está oculto. */
     private var currentContainerFragmentClass: Class<out androidx.fragment.app.Fragment>? = null
 
+    /**
+     * Callback central de back para Android 13+ (predictive back). Reemplaza el
+     * override deprecated de `onBackPressed()` y queda habilitado solo cuando hay
+     * algo que cerrar (drawer abierto, contenedor de pantalla completa visible o
+     * back-stack con detalles). Los fragmentos pueden registrar sus propios
+     * callbacks (modo selección) y tomarán prioridad por su orden de registro.
+     */
+    private val mainBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            when {
+                drawerLayout.isDrawerOpen(GravityCompat.START) -> {
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                }
+                fragmentContainer.visibility == View.VISIBLE -> {
+                    if (supportFragmentManager.backStackEntryCount > 0) {
+                        supportFragmentManager.popBackStack()
+                    } else {
+                        hidePerformanceFragment()
+                    }
+                }
+                supportFragmentManager.backStackEntryCount > 0 -> {
+                    supportFragmentManager.popBackStack()
+                }
+            }
+        }
+    }
+
+    private fun updateMainBackCallback() {
+        mainBackCallback.isEnabled = if (!::drawerLayout.isInitialized) {
+            false
+        } else {
+            drawerLayout.isDrawerOpen(GravityCompat.START) ||
+                fragmentContainer.visibility == View.VISIBLE ||
+                supportFragmentManager.backStackEntryCount > 0
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -83,6 +126,14 @@ class MainActivity : AppCompatActivity(),
         tabLayout = findViewById(R.id.tabLayout)
         contentMainView = findViewById(R.id.contentMainLayout)
         fragmentContainer = findViewById(R.id.fragment_container)
+
+        applySystemBarInsets()
+
+        onBackPressedDispatcher.addCallback(this, mainBackCallback)
+        drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) { updateMainBackCallback() }
+            override fun onDrawerClosed(drawerView: View) { updateMainBackCallback() }
+        })
 
         sessionManager = SessionManager(this)
 
@@ -426,7 +477,7 @@ class MainActivity : AppCompatActivity(),
     fun showSubjectDetail(subjectName: String) {
         val fragment = SubjectDetailFragment.newInstance(subjectName)
         supportFragmentManager.beginTransaction()
-            .setCustomAnimations(0, 0, 0, 0)
+            .setReorderingAllowed(true)
             .add(R.id.detail_fragment_container, fragment)
             .addToBackStack(null)
             .commit()
@@ -458,24 +509,32 @@ class MainActivity : AppCompatActivity(),
         supportActionBar?.title = newTitle
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-            drawerLayout.closeDrawer(GravityCompat.START)
-        } else if (fragmentContainer.visibility == View.VISIBLE) {
-            if (supportFragmentManager.backStackEntryCount > 0) {
-                supportFragmentManager.popBackStack()
-            } else {
-                hidePerformanceFragment()
-            }
-        } else if (supportFragmentManager.backStackEntryCount > 0) {
-            supportFragmentManager.popBackStack()
-        } else {
-            super.onBackPressed()
+    /**
+     * Aplica los insets de las system bars (status bar + navigation bar / gesture
+     * area + display cutout) a los controles relevantes para que la app pueda
+     * pintar edge-to-edge sin que la Toolbar quede bajo la status bar ni que la
+     * TabLayout y los FAB queden tapados por la home indicator del Pixel 10.
+     */
+    private fun applySystemBarInsets() {
+        val detailContainer = findViewById<View>(R.id.detail_fragment_container)
+        val navView = findViewById<View>(R.id.nav_view)
+        ViewCompat.setOnApplyWindowInsetsListener(drawerLayout) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            toolbar.updatePadding(top = bars.top)
+            tabLayout.updatePadding(bottom = bars.bottom)
+            fragmentContainer.updatePadding(bottom = bars.bottom)
+            detailContainer?.updatePadding(bottom = bars.bottom)
+            // NavigationView ya tiene fitsSystemWindows=true para su header, pero el
+            // footer (login/logout) sí necesita padding inferior explícito.
+            navView?.updatePadding(bottom = bars.bottom)
+            insets
         }
     }
 
     override fun onBackStackChanged() {
+        updateMainBackCallback()
         // Si el contenedor de pantalla completa está activo (Notificaciones / Ajustes /
         // Rendimiento / etc.), no debemos restaurar la vista principal de pestañas: el
         // back-stack aquí se usa para navegar entre fragmentos del contenedor.
@@ -517,7 +576,7 @@ class MainActivity : AppCompatActivity(),
             drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             toggle.isDrawerIndicatorEnabled = false
             supportActionBar?.setDisplayHomeAsUpEnabled(true)
-            toggle.setToolbarNavigationClickListener { onBackPressed() }
+            toggle.setToolbarNavigationClickListener { onBackPressedDispatcher.onBackPressed() }
         } else {
             drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
             supportActionBar?.setDisplayHomeAsUpEnabled(false)
@@ -684,6 +743,7 @@ class MainActivity : AppCompatActivity(),
             tx.commit()
         }
         invalidateOptionsMenu()
+        updateMainBackCallback()
     }
 
 
@@ -693,6 +753,7 @@ class MainActivity : AppCompatActivity(),
         fragmentContainer.visibility = View.VISIBLE
         currentContainerFragmentClass = ScheduleSetupFragment::class.java
         invalidateOptionsMenu()
+        updateMainBackCallback()
         supportActionBar?.title = "Mi grupo y materias"
 
         val existing = supportFragmentManager.findFragmentById(R.id.fragment_container)
@@ -709,6 +770,7 @@ class MainActivity : AppCompatActivity(),
         fragmentContainer.visibility = View.VISIBLE
         currentContainerFragmentClass = PerformanceFragment::class.java
         invalidateOptionsMenu()
+        updateMainBackCallback()
         supportActionBar?.title = "Rendimiento Académico"
 
         val existing = supportFragmentManager.findFragmentById(R.id.fragment_container) as? PerformanceFragment
@@ -725,6 +787,7 @@ class MainActivity : AppCompatActivity(),
         fragmentContainer.visibility = View.GONE
         currentContainerFragmentClass = null
         invalidateOptionsMenu()
+        updateMainBackCallback()
         updateTitleBasedOnPage(viewPager.currentItem)
 
         val existing = supportFragmentManager.findFragmentById(R.id.fragment_container)

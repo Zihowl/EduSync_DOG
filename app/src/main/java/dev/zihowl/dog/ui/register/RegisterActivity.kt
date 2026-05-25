@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Patterns
 import android.view.View
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -11,6 +12,7 @@ import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.AuthClient
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.databinding.ActivityRegisterBinding
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import dev.zihowl.dog.util.PasswordPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,9 +35,11 @@ class RegisterActivity : AppCompatActivity() {
     private var lastUsernameStatus = AuthClient.UsernameStatus.UNKNOWN
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityRegisterBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.applySystemBarsPadding()
         session = SessionManager(this)
 
         binding.registerButton.setOnClickListener { attemptRegister() }
