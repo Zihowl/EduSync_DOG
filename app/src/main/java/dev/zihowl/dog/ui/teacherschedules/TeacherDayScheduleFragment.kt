@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,35 +21,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
-import dev.zihowl.dog.R
 import dev.zihowl.dog.data.remote.CatalogClient
+import dev.zihowl.dog.ui.schedule.detail.ScheduleSlotDetailBottomSheet
+import dev.zihowl.dog.ui.schedule.detail.ScheduleSlotDetails
+import dev.zihowl.dog.ui.schedule.detail.dayLabelFor
 import dev.zihowl.dog.ui.theme.DogAppTheme
 import dev.zihowl.dog.ui.theme.ScheduleNowLineColor
 import kotlinx.coroutines.launch
@@ -99,7 +94,26 @@ class TeacherDayScheduleFragment : Fragment() {
                             )
                         }
                     } else {
-                        TeacherDayScreen(teacher = teacher)
+                        TeacherDayScreen(
+                            teacher = teacher,
+                            onSlotSelected = { slot ->
+                                val ctx = requireContext()
+                                ScheduleSlotDetailBottomSheet.show(
+                                    parentFragmentManager,
+                                    ScheduleSlotDetails(
+                                        title = slot.subjectName,
+                                        dayLabel = dayLabelFor(ctx, slot.dayOfWeek),
+                                        startTime = slot.startTime.take(5),
+                                        endTime = slot.endTime.take(5),
+                                        classroom = slot.classroomName,
+                                        building = slot.buildingName,
+                                        groupName = slot.groupName,
+                                        subgroup = slot.subgroup,
+                                        teacherName = teacher.teacherName
+                                    )
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -107,10 +121,11 @@ class TeacherDayScheduleFragment : Fragment() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TeacherDayScreen(teacher: TeacherSchedulesViewModel.TeacherSchedule) {
-    val weekDays = stringArrayResource(R.array.week_days)
+private fun TeacherDayScreen(
+    teacher: TeacherSchedulesViewModel.TeacherSchedule,
+    onSlotSelected: (CatalogClient.RemoteSlot) -> Unit
+) {
     val todayIndex = remember { currentDayIndex() }
     val pagerState = rememberPagerState(initialPage = todayIndex, pageCount = { 7 })
     val coroutineScope = rememberCoroutineScope()
@@ -123,9 +138,6 @@ private fun TeacherDayScreen(teacher: TeacherSchedulesViewModel.TeacherSchedule)
     val byDay = remember(teacher.key) {
         teacher.slots.groupBy { it.dayOfWeek }
     }
-
-    var selectedSlot by remember { mutableStateOf<CatalogClient.RemoteSlot?>(null) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Encabezado: nombre + código (debajo) + chips de días sincronizados con el pager.
@@ -148,7 +160,6 @@ private fun TeacherDayScreen(teacher: TeacherSchedulesViewModel.TeacherSchedule)
             )
             Spacer(Modifier.height(10.dp))
             DayChipsRow(
-                weekDays = weekDays,
                 selected = pagerState.currentPage,
                 onChipClick = { idx ->
                     coroutineScope.launch { pagerState.animateScrollToPage(idx) }
@@ -170,33 +181,22 @@ private fun TeacherDayScreen(teacher: TeacherSchedulesViewModel.TeacherSchedule)
                 startHour = startHour,
                 endHour = endHour,
                 showNowMarker = (page == todayIndex),
-                onSlotClick = { slot -> selectedSlot = slot }
+                onSlotClick = onSlotSelected
             )
-        }
-    }
-
-    if (selectedSlot != null) {
-        ModalBottomSheet(
-            onDismissRequest = { selectedSlot = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            SlotDetailContent(selectedSlot!!, weekDays)
         }
     }
 }
 
+private val SHORT_DAY_LABELS = listOf("L", "M", "X", "J", "V", "S", "D")
+
 @Composable
 private fun DayChipsRow(
-    weekDays: Array<String>,
     selected: Int,
     onChipClick: (Int) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for (i in 0 until 7) {
             val isSelected = i == selected
@@ -204,17 +204,22 @@ private fun DayChipsRow(
             else MaterialTheme.colorScheme.surfaceContainerHigh
             val fg = if (isSelected) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurface
-            Text(
-                text = weekDays.getOrNull(i)?.take(3).orEmpty(),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = fg,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .weight(1f)
+                    .clip(CircleShape)
                     .background(bg)
                     .clickable { onChipClick(i) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            )
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = SHORT_DAY_LABELS[i],
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg
+                )
+            }
         }
     }
 }
@@ -372,57 +377,6 @@ private fun SlotBlock(
                 maxLines = 1
             )
         }
-    }
-}
-
-@Composable
-private fun SlotDetailContent(
-    slot: CatalogClient.RemoteSlot,
-    weekDays: Array<String>
-) {
-    val day = weekDays.getOrNull(slot.dayOfWeek - 1) ?: "—"
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = slot.subjectName,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        DetailRow("Horario", "$day · ${slot.startTime.take(5)} - ${slot.endTime.take(5)}")
-        DetailRow("Grupo", slot.groupName ?: "—")
-        slot.subgroup?.takeIf { it.isNotBlank() }?.let {
-            DetailRow("Subgrupo", it)
-        }
-        DetailRow(
-            "Aula",
-            buildString {
-                append(slot.classroomName ?: "—")
-                slot.buildingName?.let { append(" · $it") }
-            }
-        )
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            modifier = Modifier.width(96.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 

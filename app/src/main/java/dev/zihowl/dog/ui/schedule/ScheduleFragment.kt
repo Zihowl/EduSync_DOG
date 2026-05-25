@@ -32,6 +32,9 @@ import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.ManualEvent
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.ui.main.MainActivity
+import dev.zihowl.dog.ui.schedule.detail.ScheduleSlotDetailBottomSheet
+import dev.zihowl.dog.ui.schedule.detail.ScheduleSlotDetails
+import dev.zihowl.dog.ui.schedule.detail.dayLabelFor
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -46,6 +49,7 @@ class ScheduleFragment : Fragment() {
         val startMinutes: Float,
         val endMinutes: Float,
         val color: Int = Color.parseColor("#FF6D00"),
+        val source: Any? = null,
         var column: Int = 0,
         var totalColumns: Int = 1
     )
@@ -277,7 +281,7 @@ class ScheduleFragment : Fragment() {
                             Color.parseColor("#FF6D00")
                         }
                         val location = blockClassroom ?: subject.classroom
-                        itemsToday.add(ScheduleItem(subject.name, location, startMinutes, endMinutes, color))
+                        itemsToday.add(ScheduleItem(subject.name, location, startMinutes, endMinutes, color, source = subject))
                         if (firstEventStart == -1f || startMinutes < firstEventStart) firstEventStart = startMinutes
                     }
                 } catch (_: Exception) { }
@@ -301,7 +305,7 @@ class ScheduleFragment : Fragment() {
                     val startMinutes = parseMinutes(sdf, event.startTime)
                     val endMinutes = parseMinutes(sdf, event.endTime)
                     if (startMinutes < endMinutes) {
-                        itemsToday.add(ScheduleItem(event.title, event.location, startMinutes, endMinutes, Color.parseColor("#4CAF50")))
+                        itemsToday.add(ScheduleItem(event.title, event.location, startMinutes, endMinutes, Color.parseColor("#4CAF50"), source = event))
                         if (firstEventStart == -1f || startMinutes < firstEventStart) firstEventStart = startMinutes
                     }
                 } catch (_: Exception) { }
@@ -470,7 +474,44 @@ class ScheduleFragment : Fragment() {
         params.leftMargin = leftMargin + marginPx
         params.gravity = Gravity.TOP or Gravity.START
 
+        eventView.setOnClickListener { showScheduleSlotDetail(item) }
+
         scheduleContainer.addView(eventView, params)
+    }
+
+    private fun showScheduleSlotDetail(item: ScheduleItem) {
+        val ctx = context ?: return
+        val cal = Calendar.getInstance().apply { time = selectedDate }
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val dayOfWeek = if (dow == Calendar.SUNDAY) 7 else dow - 1 // Lun=1..Dom=7
+
+        val startStr = "%02d:%02d".format(
+            (item.startMinutes / 60).toInt(),
+            (item.startMinutes % 60).toInt()
+        )
+        val endStr = "%02d:%02d".format(
+            (item.endMinutes / 60).toInt(),
+            (item.endMinutes % 60).toInt()
+        )
+
+        val (teacherName, extraNote) = when (val src = item.source) {
+            is Subject -> src.professorName to (if (src.isOfficial) "Materia oficial" else null)
+            is ManualEvent -> null to "Evento personal"
+            else -> null to null
+        }
+
+        ScheduleSlotDetailBottomSheet.show(
+            parentFragmentManager,
+            ScheduleSlotDetails(
+                title = item.name,
+                dayLabel = dayLabelFor(ctx, dayOfWeek),
+                startTime = startStr,
+                endTime = endStr,
+                classroom = item.location,
+                teacherName = teacherName,
+                extraNote = extraNote
+            )
+        )
     }
 
     private fun doItemsOverlap(e1: ScheduleItem, e2: ScheduleItem): Boolean {
