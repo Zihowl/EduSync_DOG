@@ -12,6 +12,7 @@ import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.data.sync.ScheduleSyncWorker
 import dev.zihowl.dog.data.sync.SyncStatusManager
 import dev.zihowl.dog.notifications.ClassNotificationScheduler
+import dev.zihowl.dog.notifications.DailySummaryScheduler
 import dev.zihowl.dog.notifications.NotificationHelper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,7 @@ class DogApplication : Application() {
 
             NotificationHelper.createNotificationChannel(this@DogApplication)
             ClassNotificationScheduler.scheduleNextClass(this@DogApplication)
+            DailySummaryScheduler.scheduleNext(this@DogApplication)
 
             setUpAutoBackup(sessionManager)
             setUpScheduleBackgroundSync(sessionManager)

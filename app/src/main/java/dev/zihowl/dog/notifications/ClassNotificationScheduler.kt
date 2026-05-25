@@ -17,17 +17,7 @@ import kotlin.math.absoluteValue
 
 object ClassNotificationScheduler {
 
-    private val DAYS = mapOf(
-        "Lunes" to Calendar.MONDAY,
-        "Martes" to Calendar.TUESDAY,
-        "Miércoles" to Calendar.WEDNESDAY,
-        "Miercoles" to Calendar.WEDNESDAY,
-        "Jueves" to Calendar.THURSDAY,
-        "Viernes" to Calendar.FRIDAY,
-        "Sábado" to Calendar.SATURDAY,
-        "Sabado" to Calendar.SATURDAY,
-        "Domingo" to Calendar.SUNDAY
-    )
+    private val DAYS = ScheduleParser.DAYS
 
     private const val REQUEST_BASE = 100_000
 
@@ -51,7 +41,7 @@ object ClassNotificationScheduler {
             for (s in subjects) {
                 val schedule = s.schedule ?: continue
                 for (line in schedule.split("\n")) {
-                    val parsed = parseLine(line) ?: continue
+                    val parsed = ScheduleParser.parseLine(line) ?: continue
                     val day = DAYS[parsed.day] ?: continue
                     val start = try { sdf.parse(parsed.startTime) } catch (_: Exception) { null } ?: continue
                     val cal = Calendar.getInstance().apply {
@@ -106,18 +96,4 @@ object ClassNotificationScheduler {
         }
     }
 
-    private data class ParsedLine(val day: String, val startTime: String, val classroom: String?)
-
-    private fun parseLine(rawLine: String): ParsedLine? {
-        val line = rawLine.trim()
-        if (line.isEmpty()) return null
-        val atIdx = line.indexOf('@')
-        val main = if (atIdx >= 0) line.substring(0, atIdx).trim() else line
-        val classroom = if (atIdx >= 0) line.substring(atIdx + 1).trim().ifBlank { null } else null
-        val parts = main.split(" ", limit = 2)
-        if (parts.size < 2) return null
-        val times = parts[1].trim().split(" - ")
-        if (times.size != 2) return null
-        return ParsedLine(parts[0], times[0].trim(), classroom)
-    }
 }

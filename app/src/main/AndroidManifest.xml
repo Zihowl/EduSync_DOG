@@ -133,6 +133,10 @@
             android:name=".notifications.TaskAlarmReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".notifications.DailySummaryAlarmReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

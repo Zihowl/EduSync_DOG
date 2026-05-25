@@ -16,6 +16,7 @@ import dev.zihowl.dog.ui.main.MainActivity
 object NotificationHelper {
     const val CHANNEL_ID = "class_channel"
     const val CHANNEL_CHANGES = "schedule_changes_channel"
+    const val CHANNEL_DAILY_SUMMARY = "daily_summary_channel"
 
     /** Base de IDs para las notificaciones de cambios de horario. */
     private const val CHANGE_NOTIFICATION_BASE = 2000
@@ -41,6 +42,15 @@ object NotificationHelper {
                 description = "Avisa cuando cambia el salón, horario, docente o grupo de tus materias"
             }
             manager?.createNotificationChannel(changesChannel)
+
+            val dailyChannel = NotificationChannel(
+                CHANNEL_DAILY_SUMMARY,
+                "Resumen diario",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Resumen matutino de clases, eventos y tareas del día"
+            }
+            manager?.createNotificationChannel(dailyChannel)
         }
     }
 

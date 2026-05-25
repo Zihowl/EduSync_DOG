@@ -14,6 +14,7 @@ import com.google.android.material.timepicker.TimeFormat
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.prefs.ReminderPreferences
 import dev.zihowl.dog.notifications.ClassNotificationScheduler
+import dev.zihowl.dog.notifications.DailySummaryScheduler
 import dev.zihowl.dog.notifications.TaskReminderScheduler
 
 /**
@@ -78,7 +79,10 @@ class ReminderSettingsFragment : Fragment() {
             TaskReminderScheduler.rescheduleAll(requireContext())
         }
         switchEvent.setOnCheckedChangeListener { _, v -> prefs.eventRemindersEnabled = v }
-        switchDaily.setOnCheckedChangeListener { _, v -> prefs.dailySummaryEnabled = v }
+        switchDaily.setOnCheckedChangeListener { _, v ->
+            prefs.dailySummaryEnabled = v
+            DailySummaryScheduler.scheduleNext(requireContext())
+        }
 
         buttonDailyTime.text = String.format("%02d:%02d", prefs.dailySummaryHour, prefs.dailySummaryMinute)
         buttonDailyTime.setOnClickListener {
@@ -92,6 +96,7 @@ class ReminderSettingsFragment : Fragment() {
                 prefs.dailySummaryHour = picker.hour
                 prefs.dailySummaryMinute = picker.minute
                 buttonDailyTime.text = String.format("%02d:%02d", picker.hour, picker.minute)
+                DailySummaryScheduler.scheduleNext(requireContext())
             }
             picker.show(parentFragmentManager, "DailyTimePicker")
         }
