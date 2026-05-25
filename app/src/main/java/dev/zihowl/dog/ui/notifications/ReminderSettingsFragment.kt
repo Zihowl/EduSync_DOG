@@ -9,10 +9,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.timepicker.MaterialTimePicker
-import com.google.android.material.timepicker.TimeFormat
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.prefs.ReminderPreferences
+import dev.zihowl.dog.ui.common.showAppTimePicker
 import dev.zihowl.dog.notifications.ClassNotificationScheduler
 import dev.zihowl.dog.notifications.DailySummaryScheduler
 import dev.zihowl.dog.notifications.TaskReminderScheduler
@@ -86,19 +85,17 @@ class ReminderSettingsFragment : Fragment() {
 
         buttonDailyTime.text = format12Hour(prefs.dailySummaryHour, prefs.dailySummaryMinute)
         buttonDailyTime.setOnClickListener {
-            val picker = MaterialTimePicker.Builder()
-                .setTimeFormat(TimeFormat.CLOCK_12H)
-                .setHour(prefs.dailySummaryHour)
-                .setMinute(prefs.dailySummaryMinute)
-                .setTitleText("Hora del resumen diario")
-                .build()
-            picker.addOnPositiveButtonClickListener {
-                prefs.dailySummaryHour = picker.hour
-                prefs.dailySummaryMinute = picker.minute
-                buttonDailyTime.text = format12Hour(picker.hour, picker.minute)
+            showAppTimePicker(
+                fragmentManager = parentFragmentManager,
+                initialHour = prefs.dailySummaryHour,
+                initialMinute = prefs.dailySummaryMinute,
+                tag = "DailyTimePicker",
+            ) { hour, minute ->
+                prefs.dailySummaryHour = hour
+                prefs.dailySummaryMinute = minute
+                buttonDailyTime.text = format12Hour(hour, minute)
                 DailySummaryScheduler.scheduleNext(requireContext())
             }
-            picker.show(parentFragmentManager, "DailyTimePicker")
         }
     }
 

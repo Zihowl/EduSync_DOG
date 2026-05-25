@@ -14,11 +14,10 @@ import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.timepicker.MaterialTimePicker
-import com.google.android.material.timepicker.TimeFormat
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.ManualEvent
 import dev.zihowl.dog.data.session.SessionManager
+import dev.zihowl.dog.ui.common.showAppTimePicker
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -168,16 +167,13 @@ class AddManualEventDialogFragment : DialogFragment() {
     private fun showTimePicker(isStart: Boolean) {
         val existing = (if (isStart) startTime24h else endTime24h) ?: "12:00"
         val parts = existing.split(":")
-        val picker = MaterialTimePicker.Builder()
-            .setTimeFormat(TimeFormat.CLOCK_12H)
-            .setInputMode(MaterialTimePicker.INPUT_MODE_KEYBOARD)
-            .setHour(parts[0].toInt())
-            .setMinute(parts[1].toInt())
-            .setTitleText("Seleccionar hora")
-            .build()
-
-        picker.addOnPositiveButtonClickListener {
-            val time24h = String.format(Locale.getDefault(), "%02d:%02d", picker.hour, picker.minute)
+        showAppTimePicker(
+            fragmentManager = parentFragmentManager,
+            initialHour = parts[0].toInt(),
+            initialMinute = parts[1].toInt(),
+            tag = if (isStart) "EventStartTimePicker" else "EventEndTimePicker",
+        ) { hour, minute ->
+            val time24h = String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
             if (isStart) {
                 startTime24h = time24h
                 buttonStartTime.text = formatTo12Hour(time24h)
@@ -186,7 +182,6 @@ class AddManualEventDialogFragment : DialogFragment() {
                 buttonEndTime.text = formatTo12Hour(time24h)
             }
         }
-        picker.show(parentFragmentManager, "TimePicker")
     }
 
     private fun saveEvent() {

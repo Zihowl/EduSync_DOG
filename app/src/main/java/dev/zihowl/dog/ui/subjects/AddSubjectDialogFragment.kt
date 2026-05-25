@@ -18,11 +18,10 @@ import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import com.google.android.material.timepicker.MaterialTimePicker
-import com.google.android.material.timepicker.TimeFormat
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.session.SessionManager
+import dev.zihowl.dog.ui.common.showAppTimePicker
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -157,24 +156,16 @@ class AddSubjectDialogFragment : DialogFragment() {
     private fun showTimePicker(timeTextView: TextView) {
         val existingTime24h = (timeTextView.tag as? String) ?: "12:00"
         val timeParts = existingTime24h.split(":")
-        val hour = timeParts[0].toInt()
-        val minute = timeParts[1].toInt()
-
-        val picker = MaterialTimePicker.Builder()
-            .setTimeFormat(TimeFormat.CLOCK_12H)
-            .setInputMode(MaterialTimePicker.INPUT_MODE_KEYBOARD)
-            .setHour(hour)
-            .setMinute(minute)
-            .setTitleText("Seleccionar hora")
-            .build()
-
-        picker.addOnPositiveButtonClickListener {
-            val time24h = String.format(Locale.getDefault(), "%02d:%02d", picker.hour, picker.minute)
+        showAppTimePicker(
+            fragmentManager = parentFragmentManager,
+            initialHour = timeParts[0].toInt(),
+            initialMinute = timeParts[1].toInt(),
+            tag = "SubjectTimePicker",
+        ) { hour, minute ->
+            val time24h = String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
             timeTextView.text = formatTo12Hour(time24h)
             timeTextView.tag = time24h
         }
-
-        picker.show(parentFragmentManager, "TimePicker")
     }
 
     private fun saveSubject() {

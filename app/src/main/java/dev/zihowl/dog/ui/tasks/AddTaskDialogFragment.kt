@@ -16,6 +16,7 @@ import com.google.android.material.textfield.TextInputEditText
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.Task
 import dev.zihowl.dog.data.session.SessionManager
+import dev.zihowl.dog.ui.common.showAppTimePicker
 import java.util.Calendar
 import java.util.Date
 
@@ -220,16 +221,12 @@ class AddTaskDialogFragment : DialogFragment() {
         selectedDueDate?.let { cal.time = it }
         val initHour = selectedTimeHour ?: cal.get(Calendar.HOUR_OF_DAY)
         val initMin = selectedTimeMinute ?: cal.get(Calendar.MINUTE)
-        val picker = com.google.android.material.timepicker.MaterialTimePicker.Builder()
-            .setTimeFormat(com.google.android.material.timepicker.TimeFormat.CLOCK_12H)
-            .setHour(initHour)
-            .setMinute(initMin)
-            .setTitleText("Hora de vencimiento")
-            .build()
-        picker.addOnPositiveButtonClickListener {
-            setDueTime(picker.hour, picker.minute)
-        }
-        picker.show(parentFragmentManager, "TaskDueTimePicker")
+        showAppTimePicker(
+            fragmentManager = parentFragmentManager,
+            initialHour = initHour,
+            initialMinute = initMin,
+            tag = "TaskDueTimePicker",
+        ) { hour, minute -> setDueTime(hour, minute) }
     }
 
     private fun setDueTime(hour: Int?, minute: Int?) {
