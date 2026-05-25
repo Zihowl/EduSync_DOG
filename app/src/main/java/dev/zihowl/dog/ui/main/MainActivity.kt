@@ -16,11 +16,9 @@ import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.GravityCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.FragmentManager
+import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
@@ -510,27 +508,24 @@ class MainActivity : AppCompatActivity(),
     }
 
     /**
-     * Aplica los insets de las system bars (status bar + navigation bar / gesture
-     * area + display cutout) a los controles relevantes para que la app pueda
-     * pintar edge-to-edge sin que la Toolbar quede bajo la status bar ni que la
-     * TabLayout y los FAB queden tapados por la home indicator del Pixel 10.
+     * Aplica los insets de las system bars a los controles del bottom. El inset
+     * superior lo maneja la AppBarLayout vía `fitsSystemWindows="true"` (su
+     * background `?colorSurface` se extiende bajo la status bar). Aquí solo
+     * cubrimos el inset inferior y los laterales para que TabLayout, contenedores
+     * de fragmentos y el footer del NavigationView no queden tapados por la
+     * navigation bar / barra de gestos / display cutout en landscape.
+     *
+     * Usar listeners por vista (en lugar de uno solo en el root DrawerLayout)
+     * permite que AppBarLayout y NavigationView reciban su propio dispatch
+     * nativo de insets, sin el cual la status bar quedaba sin pintar.
      */
     private fun applySystemBarInsets() {
-        val detailContainer = findViewById<View>(R.id.detail_fragment_container)
-        val navView = findViewById<View>(R.id.nav_view)
-        ViewCompat.setOnApplyWindowInsetsListener(drawerLayout) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            toolbar.updatePadding(top = bars.top)
-            tabLayout.updatePadding(bottom = bars.bottom)
-            fragmentContainer.updatePadding(bottom = bars.bottom)
-            detailContainer?.updatePadding(bottom = bars.bottom)
-            // NavigationView ya tiene fitsSystemWindows=true para su header, pero el
-            // footer (login/logout) sí necesita padding inferior explícito.
-            navView?.updatePadding(bottom = bars.bottom)
-            insets
-        }
+        tabLayout.applySystemBarsPadding(top = false, bottom = true, left = false, right = false)
+        fragmentContainer.applySystemBarsPadding(top = false, bottom = true, left = false, right = false)
+        findViewById<View>(R.id.detail_fragment_container)
+            ?.applySystemBarsPadding(top = false, bottom = true, left = false, right = false)
+        findViewById<View>(R.id.nav_footer_container)
+            ?.applySystemBarsPadding(top = false, bottom = true, left = false, right = false)
     }
 
     override fun onBackStackChanged() {
