@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,13 +41,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
-import androidx.compose.ui.res.dimensionResource
 import dev.zihowl.dog.R
-import dev.zihowl.dog.data.remote.CatalogClient
+import dev.zihowl.dog.ui.theme.DogAppTheme
 
 /**
  * Pantalla de consulta de horarios de profesores (RQF-APP-54/55). Se muestra
  * en el contenedor de fragmentos de `MainActivity`, abierta desde la sidebar.
+ *
+ * Cada profesor se presenta como una tarjeta seleccionable con su nombre y
+ * número de empleado. Al tocarla se navega a [TeacherDayScheduleFragment].
  */
 class TeacherSchedulesFragment : Fragment() {
 
@@ -65,28 +64,24 @@ class TeacherSchedulesFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        viewModel = ViewModelProvider(this)[TeacherSchedulesViewModel::class.java]
+        viewModel = ViewModelProvider(requireActivity())[TeacherSchedulesViewModel::class.java]
 
         viewModel.state.observe(viewLifecycleOwner) { stateHolder.value = it }
         viewModel.onlyMine.observe(viewLifecycleOwner) { onlyMineHolder.value = it }
 
-        val weekDays = resources.getStringArray(R.array.week_days)
-
         return ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val isDark = (resources.configuration.uiMode and
-                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                androidx.compose.material3.MaterialTheme(
-                    colorScheme = if (isDark) darkColorScheme() else lightColorScheme()
-                ) {
+                DogAppTheme {
                     TeacherSchedulesScreen(
                         state = stateHolder.value,
                         onlyMine = onlyMineHolder.value,
-                        weekDays = weekDays,
                         onToggleOnlyMine = { viewModel.setOnlyMine(it) },
-                        onRetry = { viewModel.load() }
+                        onRetry = { viewModel.load() },
+                        onTeacherSelected = { teacher ->
+                            (activity as? dev.zihowl.dog.ui.main.MainActivity)
+                                ?.showTeacherDayScheduleFragment(teacher.key, teacher.teacherName)
+                        }
                     )
                 }
             }
@@ -98,9 +93,9 @@ class TeacherSchedulesFragment : Fragment() {
 private fun TeacherSchedulesScreen(
     state: TeacherSchedulesViewModel.UiState,
     onlyMine: Boolean,
-    weekDays: Array<String>,
     onToggleOnlyMine: (Boolean) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onTeacherSelected: (TeacherSchedulesViewModel.TeacherSchedule) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
 
@@ -118,7 +113,8 @@ private fun TeacherSchedulesScreen(
             Spacer(Modifier.size(8.dp))
             Text(
                 text = "Solo mis profesores",
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -163,8 +159,8 @@ private fun TeacherSchedulesScreen(
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(filtered) { teacher ->
-                            TeacherCard(teacher, weekDays)
+                        items(filtered, key = { it.key }) { teacher ->
+                            TeacherCard(teacher, onClick = { onTeacherSelected(teacher) })
                         }
                     }
                 }
@@ -176,83 +172,69 @@ private fun TeacherSchedulesScreen(
 @Composable
 private fun TeacherCard(
     teacher: TeacherSchedulesViewModel.TeacherSchedule,
-    weekDays: Array<String>
+    onClick: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(dimensionResource(R.dimen.card_padding))) {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = teacher.teacherName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "${teacher.slots.size} clase(s) publicada(s)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    painter = androidx.compose.ui.res.painterResource(
-                        if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more
+                    .size(44.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(22.dp)
                     ),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = teacher.teacherName.initials(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier.padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    teacher.slots.forEach { slot -> SlotRow(slot, weekDays) }
-                }
+            Spacer(Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = teacher.teacherName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = teacher.employeeNumber?.let { "Código: $it" } ?: "Sin código de profesor",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+            Icon(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_expand_more),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
 
-@Composable
-private fun SlotRow(slot: CatalogClient.RemoteSlot, weekDays: Array<String>) {
-    val day = weekDays.getOrNull(slot.dayOfWeek - 1) ?: "—"
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = slot.subjectName,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = buildString {
-                    append("$day · ${slot.startTime.take(5)} - ${slot.endTime.take(5)}")
-                    slot.classroomName?.let { append(" · $it") }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+private fun String.initials(): String {
+    val parts = trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (parts.isEmpty()) return "·"
+    return (parts.first().take(1) + (parts.getOrNull(1)?.take(1).orEmpty())).uppercase()
 }
 
 @Composable

@@ -27,7 +27,9 @@ class CatalogClient(
         /** Id estable de la materia en el servidor. 0 si el server no lo expone. */
         val subjectId: Int,
         val subjectName: String,
+        val teacherId: Int?,
         val teacherName: String?,
+        val teacherEmployeeNumber: String?,
         val classroomName: String?,
         val buildingName: String?,
         val groupName: String?,
@@ -122,7 +124,7 @@ class CatalogClient(
               GetTeacherSchedules {
                 groupId dayOfWeek startTime endTime subgroup
                 subject { id name }
-                teacher { name }
+                teacher { id name employeeNumber }
                 classroom { name building { name } }
                 group { name }
               }
@@ -184,13 +186,19 @@ class CatalogClient(
             val subjectId = subjectObj?.let { so ->
                 so.optString("id").toIntOrNull() ?: so.optInt("id", 0)
             } ?: 0
+            val teacherObj = o.optJSONObject("teacher")
             out.add(
                 RemoteSlot(
                     groupId = o.optInt("groupId"),
                     subjectId = subjectId,
                     subjectName = subjectName,
-                    teacherName = o.optJSONObject("teacher")
+                    teacherId = teacherObj?.let { t ->
+                        t.optString("id").toIntOrNull() ?: t.optInt("id").takeIf { it != 0 }
+                    },
+                    teacherName = teacherObj
                         ?.optString("name")?.takeIf { it.isNotBlank() },
+                    teacherEmployeeNumber = teacherObj
+                        ?.optString("employeeNumber")?.takeIf { it.isNotBlank() },
                     classroomName = o.optJSONObject("classroom")
                         ?.optString("name")?.takeIf { it.isNotBlank() },
                     buildingName = o.optJSONObject("classroom")

@@ -20,9 +20,14 @@ class TeacherSchedulesViewModel(application: Application) : AndroidViewModel(app
 
     /** Un docente con todos sus bloques de clase publicados. */
     data class TeacherSchedule(
+        val teacherId: Int?,
         val teacherName: String,
+        val employeeNumber: String?,
         val slots: List<CatalogClient.RemoteSlot>
-    )
+    ) {
+        /** Clave estable para agrupar/buscar al docente. */
+        val key: String get() = teacherId?.toString() ?: "name:${teacherName.lowercase()}"
+    }
 
     sealed class UiState {
         object Loading : UiState()
@@ -68,10 +73,17 @@ class TeacherSchedulesViewModel(application: Application) : AndroidViewModel(app
                 is CatalogClient.ScheduleResult.Success -> {
                     allTeachers = r.slots
                         .filter { it.teacherName?.isNotBlank() == true }
-                        .groupBy { it.teacherName!!.trim() }
-                        .map { (name, slots) ->
+                        .groupBy { slot ->
+                            slot.teacherId?.let { "id:$it" }
+                                ?: "name:${slot.teacherName!!.trim().lowercase()}"
+                        }
+                        .map { (_, slots) ->
+                            val first = slots.first()
                             TeacherSchedule(
-                                teacherName = name,
+                                teacherId = first.teacherId,
+                                teacherName = first.teacherName!!.trim(),
+                                employeeNumber = slots
+                                    .firstNotNullOfOrNull { it.teacherEmployeeNumber },
                                 slots = slots.sortedWith(
                                     compareBy({ it.dayOfWeek }, { it.startTime })
                                 )
@@ -95,6 +107,10 @@ class TeacherSchedulesViewModel(application: Application) : AndroidViewModel(app
         _onlyMine.value = value
         emitFiltered()
     }
+
+    /** Búsqueda por la clave estable expuesta en [TeacherSchedule.key]. */
+    fun findTeacherByKey(key: String): TeacherSchedule? =
+        allTeachers.firstOrNull { it.key == key }
 
     private fun emitFiltered() {
         val onlyMine = _onlyMine.value == true

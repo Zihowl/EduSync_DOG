@@ -672,6 +672,50 @@ class MainActivity : AppCompatActivity(),
         )
     }
 
+    /**
+     * Abre la pantalla de horario diario de un docente (un día por página con
+     * swipe horizontal). Se apila sobre [TeacherSchedulesFragment] para que el
+     * botón "atrás" regrese al listado de profesores.
+     */
+    fun showTeacherDayScheduleFragment(teacherKey: String, teacherName: String) {
+        contentMainView.visibility = View.GONE
+        tabLayout.visibility = View.GONE
+        fragmentContainer.visibility = View.VISIBLE
+        val fragmentClass = dev.zihowl.dog.ui.teacherschedules.TeacherDayScheduleFragment::class.java
+        currentContainerFragmentClass = fragmentClass
+        supportActionBar?.title = teacherName
+
+        val fragment = dev.zihowl.dog.ui.teacherschedules.TeacherDayScheduleFragment
+            .newInstance(teacherKey)
+        val backStackTag = "teacher_day_schedule"
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.fragment_container, fragment)
+            .addToBackStack(backStackTag)
+            .commit()
+
+        val previousTitle = "Horarios de profesores"
+        val previousFragmentClass = dev.zihowl.dog.ui.teacherschedules.TeacherSchedulesFragment::class.java
+        val listener = object : FragmentManager.OnBackStackChangedListener {
+            override fun onBackStackChanged() {
+                val stillThere = supportFragmentManager.backStackEntryCount > 0 &&
+                    (0 until supportFragmentManager.backStackEntryCount).any {
+                        supportFragmentManager.getBackStackEntryAt(it).name == backStackTag
+                    }
+                if (!stillThere) {
+                    if (fragmentContainer.visibility == View.VISIBLE) {
+                        supportActionBar?.title = previousTitle
+                        currentContainerFragmentClass = previousFragmentClass
+                        invalidateOptionsMenu()
+                    }
+                    supportFragmentManager.removeOnBackStackChangedListener(this)
+                }
+            }
+        }
+        supportFragmentManager.addOnBackStackChangedListener(listener)
+        invalidateOptionsMenu()
+        updateMainBackCallback()
+    }
+
     private fun showNotificationsFragment() {
         showContainerFragment(
             "Notificaciones",
