@@ -221,7 +221,7 @@ class AddTaskDialogFragment : DialogFragment() {
         val initHour = selectedTimeHour ?: cal.get(Calendar.HOUR_OF_DAY)
         val initMin = selectedTimeMinute ?: cal.get(Calendar.MINUTE)
         val picker = com.google.android.material.timepicker.MaterialTimePicker.Builder()
-            .setTimeFormat(com.google.android.material.timepicker.TimeFormat.CLOCK_24H)
+            .setTimeFormat(com.google.android.material.timepicker.TimeFormat.CLOCK_12H)
             .setHour(initHour)
             .setMinute(initMin)
             .setTitleText("Hora de vencimiento")
@@ -247,7 +247,10 @@ class AddTaskDialogFragment : DialogFragment() {
             }
             return
         }
-        textViewTaskDueTime.setText(String.format(java.util.Locale.getDefault(), "%02d:%02d", hour, minute))
+        val cal12 = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
+        }
+        textViewTaskDueTime.setText(java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(cal12.time))
         dueTimeInputLayout.isEndIconVisible = true
         selectedDueDate?.let { d ->
             val cal = Calendar.getInstance().apply { time = d }

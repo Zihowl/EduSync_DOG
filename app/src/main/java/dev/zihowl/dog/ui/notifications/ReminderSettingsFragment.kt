@@ -84,10 +84,10 @@ class ReminderSettingsFragment : Fragment() {
             DailySummaryScheduler.scheduleNext(requireContext())
         }
 
-        buttonDailyTime.text = String.format("%02d:%02d", prefs.dailySummaryHour, prefs.dailySummaryMinute)
+        buttonDailyTime.text = format12Hour(prefs.dailySummaryHour, prefs.dailySummaryMinute)
         buttonDailyTime.setOnClickListener {
             val picker = MaterialTimePicker.Builder()
-                .setTimeFormat(TimeFormat.CLOCK_24H)
+                .setTimeFormat(TimeFormat.CLOCK_12H)
                 .setHour(prefs.dailySummaryHour)
                 .setMinute(prefs.dailySummaryMinute)
                 .setTitleText("Hora del resumen diario")
@@ -95,7 +95,7 @@ class ReminderSettingsFragment : Fragment() {
             picker.addOnPositiveButtonClickListener {
                 prefs.dailySummaryHour = picker.hour
                 prefs.dailySummaryMinute = picker.minute
-                buttonDailyTime.text = String.format("%02d:%02d", picker.hour, picker.minute)
+                buttonDailyTime.text = format12Hour(picker.hour, picker.minute)
                 DailySummaryScheduler.scheduleNext(requireContext())
             }
             picker.show(parentFragmentManager, "DailyTimePicker")
@@ -120,6 +120,14 @@ class ReminderSettingsFragment : Fragment() {
             chip.setOnCheckedChangeListener { _, _ -> onChange() }
             group.addView(chip)
         }
+    }
+
+    private fun format12Hour(hour: Int, minute: Int): String {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+        }
+        return java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(cal.time)
     }
 
     private fun currentOffsets(group: ChipGroup): List<Int> {
