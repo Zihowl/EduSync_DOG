@@ -139,6 +139,17 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
         _isNotCompletedExpanded.value = _isNotCompletedExpanded.value != true
     }
 
+    /**
+     * Marca localmente la tarea como compartida tras un envío exitoso, para
+     * que aparezca el badge "Compartida" y la opción de toques sin tener que
+     * consultar el outbox en cada refresco.
+     */
+    fun markTaskAsSharedOut(task: Task, sharedTaskId: String) {
+        viewModelScope.launch {
+            repository.updateTask(task.copy(sharedOutTaskId = sharedTaskId))
+        }
+    }
+
     fun markSelectedAsNotCompleted(context: Context) {
         val selected = _selectedTasks.value ?: return
         viewModelScope.launch {

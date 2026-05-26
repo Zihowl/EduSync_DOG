@@ -162,6 +162,9 @@ class TasksFragment : Fragment() {
                 menu.findItem(R.id.action_edit)?.isVisible = isSelection && selectedCount == 1
                 menu.findItem(R.id.action_mark_not_completed)?.isVisible = isSelection
                 menu.findItem(R.id.action_share_task)?.isVisible = isSelection && selectedCount == 1
+                val onlyOne = viewModel.selectedTasks.value?.takeIf { it.size == 1 }?.first()
+                menu.findItem(R.id.action_task_nudge)?.isVisible =
+                    isSelection && onlyOne?.isShared() == true
             }
 
             override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
@@ -181,6 +184,10 @@ class TasksFragment : Fragment() {
                     }
                     R.id.action_share_task -> {
                         shareSelectedTask()
+                        true
+                    }
+                    R.id.action_task_nudge -> {
+                        openNudgeSheet()
                         true
                     }
                     else -> false
@@ -262,9 +269,18 @@ class TasksFragment : Fragment() {
             }
             Toast.makeText(requireContext(), text, Toast.LENGTH_LONG).show()
             if (result is CollaborationClient.ShareResult.Success) {
+                viewModel.markTaskAsSharedOut(task, result.sharedTaskId)
                 viewModel.finishSelectionMode()
             }
         }
+    }
+
+    private fun openNudgeSheet() {
+        val task = viewModel.selectedTasks.value?.singleOrNull() ?: return
+        val sharedId = task.sharedTaskId() ?: return
+        dev.zihowl.dog.ui.sharedtasks.NudgeParticipantsBottomSheet
+            .newInstance(sharedId, isOwner = task.sharedOutTaskId != null)
+            .show(parentFragmentManager, "NudgeParticipantsSheet")
     }
 
     private fun showDeleteConfirmationDialog() {

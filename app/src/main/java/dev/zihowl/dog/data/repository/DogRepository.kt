@@ -709,6 +709,11 @@ class DogRepository(
         return withContext(Dispatchers.IO) { sharedTaskDao.getKnownIds(owner).toSet() }
     }
 
+    /** Snapshot puntual del inbox compartido (no reactivo) para consultas únicas. */
+    suspend fun sharedTaskInboxSnapshot(owner: String): List<SharedTaskInbox> {
+        return withContext(Dispatchers.IO) { sharedTaskDao.getInboxForOwner(owner) }
+    }
+
     suspend fun upsertSharedTask(item: SharedTaskInbox) {
         withContext(Dispatchers.IO) { sharedTaskDao.upsert(item) }
     }
