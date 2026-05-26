@@ -25,4 +25,7 @@
     <dimen name="card_margin_horizontal">12dp</dimen>
     <dimen name="card_margin_vertical">4dp</dimen>
     <dimen name="card_text_spacing">2dp</dimen>
+
+    <!-- Ancho máximo de los formularios de autenticación / servidor en pantallas anchas. -->
+    <dimen name="form_max_width">400dp</dimen>
 </resources>

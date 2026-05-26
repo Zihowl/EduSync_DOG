@@ -75,17 +75,23 @@ class ServerConnectionActivity : AppCompatActivity() {
     /**
      * Si ya existe una sesión utilizable, redirige sin mostrar esta pantalla.
      * Devuelve true si redirigió (la Activity ya terminó).
+     *
+     * Offline-first: si hay una sesión local (`isLoggedIn` + `accessToken`), se
+     * entra a MainActivity aunque el `tokenExpiresAt` haya quedado en el pasado
+     * o el servidor sea inalcanzable. La validez real del token la verifica el
+     * backend en la primera petición autenticada — si responde con auth-error
+     * genuino, ahí se invalida la sesión; mientras tanto el usuario sigue
+     * trabajando con sus datos locales.
      */
     private fun routeExistingSession(sessionManager: SessionManager): Boolean {
-        val now = System.currentTimeMillis()
         return when {
             sessionManager.isGuestMode -> {
                 navigateToMain(); true
             }
-            sessionManager.isLoggedIn && sessionManager.tokenExpiresAt > now -> {
+            sessionManager.isLoggedIn && !sessionManager.accessToken.isNullOrBlank() -> {
                 navigateToMain(); true
             }
-            // Sesión expirada o sin sesión pero con servidor configurado: a login.
+            // Sin sesión local pero con servidor configurado: a login.
             (sessionManager.isLoggedIn || !sessionManager.serverBaseUrl.isNullOrBlank()) -> {
                 navigateToLogin(); true
             }
