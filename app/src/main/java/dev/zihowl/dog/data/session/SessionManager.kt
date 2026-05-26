@@ -35,6 +35,9 @@ class SessionManager(context: Context) {
         private const val KEY_LAST_BACKUP_AT = "last_backup_at"
         private const val KEY_LAST_CORRUPTION_AT = "last_corruption_at"
         private const val KEY_LAST_QUARANTINED_DB_PATH = "last_quarantined_db_path"
+        private const val KEY_PENDING_FCM_TOKEN = "pending_fcm_token"
+        private const val KEY_REGISTERED_FCM_TOKEN = "registered_fcm_token"
+        private const val KEY_LAST_NOTIF_EVENT_AT = "last_notif_event_at"
         const val ROLE_ALUMNO = "alumno"
         const val ROLE_DOCENTE = "docente"
         const val ROLE_UNSUPPORTED = "unsupported"
@@ -121,6 +124,21 @@ class SessionManager(context: Context) {
     var pendingResetEmail: String?
         get() = prefs.getString(KEY_PENDING_RESET_EMAIL, null)
         set(value) = prefs.edit().putString(KEY_PENDING_RESET_EMAIL, value).apply()
+
+    /** Token FCM aún no enviado al backend (cuando se rota sin sesión activa). */
+    var pendingFcmToken: String?
+        get() = prefs.getString(KEY_PENDING_FCM_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_FCM_TOKEN, value).apply()
+
+    /** Último token FCM ya registrado en backend, para evitar reenvíos. */
+    var registeredFcmToken: String?
+        get() = prefs.getString(KEY_REGISTERED_FCM_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_REGISTERED_FCM_TOKEN, value).apply()
+
+    /** Marca ISO-8601 del último evento durable de notificación procesado. */
+    var lastNotificationEventAt: String?
+        get() = prefs.getString(KEY_LAST_NOTIF_EVENT_AT, null)
+        set(value) = prefs.edit().putString(KEY_LAST_NOTIF_EVENT_AT, value).apply()
 
     /** Grupo padre (tronco común) elegido por el alumno. -1 = sin selección. */
     var selectedGroupId: Int

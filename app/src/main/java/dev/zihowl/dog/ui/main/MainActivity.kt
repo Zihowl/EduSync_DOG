@@ -159,7 +159,117 @@ class MainActivity : AppCompatActivity(),
             intent.removeExtra(EXTRA_OPEN_NOTIFICATIONS)
             showNotificationsFragment()
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_SHARED_TASKS, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_SHARED_TASKS)
+            // El highlight por sharedTaskId lo consumiría SharedTasksFragment
+            // si más adelante queremos resaltar la fila concreta; por ahora
+            // basta con abrir la bandeja correcta.
+            showSharedTasksFragment()
+        }
         consumeScheduleHighlight(intent)
+
+        registerFcmTokenIfPossible()
+    }
+
+    /**
+     * Pide el token FCM al SDK y lo registra contra el backend si hay sesión
+     * activa. Garantiza que cualquier dispositivo recibe tareas compartidas y
+     * toques. Se ejecuta al entrar a MainActivity y en cada `onResume` (cubre
+     * cambios de cuenta y rotaciones de token).
+     */
+    private fun registerFcmTokenIfPossible() {
+        if (sessionManager.isGuestMode) return
+        val baseUrl = sessionManager.serverBaseUrl ?: return
+        val accessToken = sessionManager.accessToken ?: return
+        if (baseUrl.isBlank() || accessToken.isBlank()) return
+
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token ->
+                    if (token.isNullOrBlank()) return@addOnSuccessListener
+                    if (token == sessionManager.registeredFcmToken) return@addOnSuccessListener
+                    lifecycleScope.launch {
+                        val ok = dev.zihowl.dog.data.remote.CollaborationClient()
+                            .registerDeviceToken(baseUrl, accessToken, token)
+                        if (ok) {
+                            sessionManager.registeredFcmToken = token
+                            sessionManager.pendingFcmToken = null
+                        }
+                    }
+                }
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "FCM no disponible: ${e.message}")
+        }
+    }
+
+    /**
+     * Refresca los eventos durables del servidor y los materializa como
+     * notificaciones in-app cuando FCM no entregó el push (túnel caído, etc.).
+     */
+    private fun refreshNotificationEventsFromServer() {
+        if (sessionManager.isGuestMode) return
+        val baseUrl = sessionManager.serverBaseUrl ?: return
+        val accessToken = sessionManager.accessToken ?: return
+        if (baseUrl.isBlank() || accessToken.isBlank()) return
+
+        lifecycleScope.launch {
+            val client = dev.zihowl.dog.data.remote.CollaborationClient()
+            val events = client.myNotificationEvents(
+                baseUrl, accessToken, sessionManager.lastNotificationEventAt
+            )
+            if (events.isEmpty()) return@launch
+            val ackIds = mutableListOf<String>()
+            val owner = sessionManager.currentOwner()
+            var latest = sessionManager.lastNotificationEventAt
+            events.forEach { e ->
+                if (!e.acked) {
+                    val (title, body, type) = mapEventToInApp(e)
+                    if (title != null) {
+                        repository.addNotification(
+                            dev.zihowl.dog.data.model.Notification(
+                                owner = owner,
+                                title = title,
+                                body = body,
+                                type = type,
+                                subjectName = e.titlePreview.orEmpty(),
+                                newValue = e.sharedTaskId.orEmpty()
+                            )
+                        )
+                    }
+                    ackIds.add(e.id)
+                }
+                if (latest == null || e.createdAt > (latest ?: "")) latest = e.createdAt
+            }
+            if (ackIds.isNotEmpty()) client.ackNotificationEvents(baseUrl, accessToken, ackIds)
+            sessionManager.lastNotificationEventAt = latest
+        }
+    }
+
+    private fun mapEventToInApp(
+        e: dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent
+    ): Triple<String?, String, String> {
+        val identity = dev.zihowl.dog.data.remote.displayIdentity(
+            e.actorFullName.orEmpty(), e.actorUsername.orEmpty()
+        )
+        val titlePreview = e.titlePreview.orEmpty().ifBlank { "Tarea compartida" }
+        return when (e.eventType) {
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_SHARED ->
+                Triple("Nueva tarea compartida", "$identity te compartió: $titlePreview",
+                    dev.zihowl.dog.data.model.Notification.TYPE_TASK_SHARED)
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_ACCEPTED ->
+                Triple("Tarea aceptada", "$identity aceptó: $titlePreview",
+                    dev.zihowl.dog.data.model.Notification.TYPE_TASK_RESPONSE)
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_REJECTED ->
+                Triple("Tarea rechazada", "$identity rechazó: $titlePreview",
+                    dev.zihowl.dog.data.model.Notification.TYPE_TASK_RESPONSE)
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_REMINDER ->
+                Triple("Recordatorio de $identity", "Te recordó: $titlePreview",
+                    dev.zihowl.dog.data.model.Notification.TYPE_REMINDER)
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_COMPLETED ->
+                Triple("Tarea completada", "$identity completó: $titlePreview",
+                    dev.zihowl.dog.data.model.Notification.TYPE_TASK_RESPONSE)
+            else -> Triple(null, "", "")
+        }
     }
 
     /**
@@ -355,6 +465,10 @@ class MainActivity : AppCompatActivity(),
         const val EXTRA_HIGHLIGHT_BLOCK_KEY = "dev.zihowl.dog.extra.HIGHLIGHT_BLOCK_KEY"
         /** Texto descriptivo del bloque a mostrar como toast al abrir Horario. */
         const val EXTRA_HIGHLIGHT_BLOCK_LABEL = "dev.zihowl.dog.extra.HIGHLIGHT_BLOCK_LABEL"
+        /** Abre la pantalla de Tareas compartidas al recibir una notificación. */
+        const val EXTRA_OPEN_SHARED_TASKS = "dev.zihowl.dog.extra.OPEN_SHARED_TASKS"
+        /** Resalta la tarea local enlazada a un sharedTaskId al venir de un toque. */
+        const val EXTRA_HIGHLIGHT_SHARED_TASK_ID = "dev.zihowl.dog.extra.HIGHLIGHT_SHARED_TASK_ID"
         const val TAB_TASKS = 1
         const val TAB_NOTES = 2
         const val TAB_SCHEDULE = 3
@@ -417,6 +531,57 @@ class MainActivity : AppCompatActivity(),
         subjectsViewModel.isSelectionMode.observe(this) { updateUiLockState() }
         tasksViewModel.isSelectionMode.observe(this) { updateUiLockState() }
         notesViewModel.isSelectionMode.observe(this) { updateUiLockState() }
+
+        wireDrawerBadges()
+    }
+
+    /**
+     * Contadores reactivos en el drawer: "Tareas compartidas (N)" cuando hay
+     * tareas pendientes de responder; "Notificaciones (N)" para no leídas.
+     * Además mantiene un dot rojo sobre el ícono del hamburger del toolbar
+     * cuando hay cualquier pendiente.
+     */
+    private fun wireDrawerBadges() {
+        val nav = findViewById<NavigationView>(R.id.nav_view)
+        repository.pendingSharedTaskCount.observe(this) { count ->
+            setDrawerItemBadge(nav, R.id.nav_share_task, count ?: 0)
+            updateHamburgerDot()
+        }
+        repository.unreadNotificationCount.observe(this) { count ->
+            setDrawerItemBadge(nav, R.id.nav_notifications, count ?: 0)
+            updateHamburgerDot()
+        }
+    }
+
+    private fun setDrawerItemBadge(nav: NavigationView, itemId: Int, count: Int) {
+        val item = nav.menu.findItem(itemId) ?: return
+        if (count <= 0) {
+            item.actionView = null
+            return
+        }
+        val tv = TextView(this).apply {
+            text = if (count > 99) "99+" else count.toString()
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = androidx.core.content.ContextCompat
+                .getDrawable(this@MainActivity, R.drawable.bg_drawer_badge)
+            val px = (resources.displayMetrics.density * 6).toInt()
+            setPadding(px, 0, px, 0)
+            minWidth = (resources.displayMetrics.density * 22).toInt()
+            gravity = android.view.Gravity.CENTER
+        }
+        item.actionView = tv
+    }
+
+    private fun updateHamburgerDot() {
+        val pending = (repository.pendingSharedTaskCount.value ?: 0) +
+            (repository.unreadNotificationCount.value ?: 0)
+        toggle.drawerArrowDrawable.color = if (pending > 0) {
+            androidx.core.content.ContextCompat.getColor(this, R.color.dog_red_dot)
+        } else {
+            androidx.core.content.ContextCompat.getColor(this, android.R.color.darker_gray)
+        }
     }
 
     private fun setupToolbarAndDrawer() {
@@ -588,6 +753,10 @@ class MainActivity : AppCompatActivity(),
         // servidor (offline, error transitorio, o versión previa que no
         // publicaba). El servidor hace upsert, así que es idempotente.
         publishAcademicProfile()
+        // Refresco best-effort: si FCM falló (túnel caído, sin Service Account)
+        // los eventos durables del servidor se materializan al volver a la app.
+        registerFcmTokenIfPossible()
+        refreshNotificationEventsFromServer()
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {

@@ -7,7 +7,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zihowl.dog.data.model.Task
+import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.data.repository.DogRepository
+import dev.zihowl.dog.data.session.SessionManager
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -67,7 +69,7 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
         }
     }
 
-    fun toggleTaskCompletion(task: Task) {
+    fun toggleTaskCompletion(task: Task, context: Context? = null) {
         viewModelScope.launch {
             val newStatus = when (task.status) {
                 Task.STATUS_PENDING -> Task.STATUS_COMPLETED
@@ -75,6 +77,17 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
                 else -> Task.STATUS_PENDING
             }
             repository.updateTask(task.copy(status = newStatus))
+
+            // Propaga al backend cuando la tarea proviene de una tarea
+            // compartida aceptada (RQF-APP-47 + bloqueo de toques).
+            val sharedId = task.linkedSharedTaskId ?: return@launch
+            val ctx = context ?: return@launch
+            val session = SessionManager(ctx)
+            val baseUrl = session.serverBaseUrl ?: return@launch
+            val accessToken = session.accessToken ?: return@launch
+            if (session.isGuestMode) return@launch
+            val completed = newStatus == Task.STATUS_COMPLETED
+            CollaborationClient().markSharedTaskCompleted(baseUrl, accessToken, sharedId, completed)
         }
     }
 

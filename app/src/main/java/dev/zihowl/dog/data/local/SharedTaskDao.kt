@@ -12,6 +12,9 @@ interface SharedTaskDao {
     @Query("SELECT * FROM shared_task_inbox WHERE owner = :owner ORDER BY createdAt DESC")
     fun getInboxForOwnerLive(owner: String): LiveData<List<SharedTaskInbox>>
 
+    @Query("SELECT COUNT(*) FROM shared_task_inbox WHERE owner = :owner AND status = 'PENDING'")
+    fun pendingCountForOwnerLive(owner: String): LiveData<Int>
+
     @Query("SELECT * FROM shared_task_inbox WHERE owner = :owner")
     fun getInboxForOwner(owner: String): List<SharedTaskInbox>
 

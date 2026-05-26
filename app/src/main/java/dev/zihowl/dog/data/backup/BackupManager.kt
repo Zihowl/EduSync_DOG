@@ -268,6 +268,7 @@ class BackupManager(
                     put("status", t.status)
                     put("subjectName", t.subjectName)
                     put("priority", t.priority)
+                    put("linkedSharedTaskId", t.linkedSharedTaskId)
                 })
             }
         })
@@ -337,7 +338,8 @@ class BackupManager(
                 priority = o.optString("priority", "MEDIUM"),
                 uuid = uuidOf(o),
                 updatedAt = updatedAtOf(o),
-                deletedAt = o.optLongOrNull("deletedAt")
+                deletedAt = o.optLongOrNull("deletedAt"),
+                linkedSharedTaskId = o.optStringOrNull("linkedSharedTaskId")
             )
         }
         val notes = root.optJSONArray("notes").map { o ->

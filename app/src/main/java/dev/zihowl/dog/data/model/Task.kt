@@ -22,7 +22,13 @@ data class Task(
     /** Epoch ms de la última escritura (para Última Escritura Gana). */
     val updatedAt: Long = 0L,
     /** Tombstone: no nulo = registro borrado (epoch ms del borrado). */
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    /**
+     * Si esta tarea se creó al aceptar una tarea compartida (RQF-APP-46),
+     * guarda el `sharedTaskId` de origen para que al marcarla como completada
+     * podamos notificar al remitente (RQF-APP-47 + bloqueo de toques).
+     */
+    val linkedSharedTaskId: String? = null
 ) : Serializable {
     companion object {
         const val PRIORITY_HIGH = "HIGH"

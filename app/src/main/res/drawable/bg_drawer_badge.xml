@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pill rojo con texto blanco que muestra contadores en los ítems del cajón
+  (Tareas compartidas, Notificaciones). El radio alto y la altura mínima
+  garantizan un look "badge" tanto para "1" como para "99+".
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="14dp" />
+    <solid android:color="@color/dog_red_dot" />
+</shape>

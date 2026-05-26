@@ -19,7 +19,7 @@ import android.util.Log
 import net.sqlcipher.database.SQLiteDatabase
 import net.sqlcipher.database.SupportFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class], version = 14, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class], version = 15, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -166,6 +166,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v15: enlace de tareas locales con su tarea compartida de origen.
+         * Cuando la app del destinatario acepta una tarea compartida (RQF-APP-46)
+         * crea una copia local con `linkedSharedTaskId = sharedTaskId`. Esa
+         * referencia se usa al marcarla completada para notificar al sender
+         * y bloquearle nuevos toques (RQF-APP-47 + decisión de producto).
+         */
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN linkedSharedTaskId TEXT")
+            }
+        }
+
         private const val DB_NAME = "dog_database.db"
         private const val TAG = "AppDatabase"
 
@@ -253,7 +266,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .openHelperFactory(factory)
                     .addMigrations(
                         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
+                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
                     )
                     .fallbackToDestructiveMigration()
                     .build()

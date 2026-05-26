@@ -22,7 +22,6 @@ import androidx.recyclerview.widget.RecyclerView
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.Task
 import dev.zihowl.dog.data.remote.CollaborationClient
-import dev.zihowl.dog.data.remote.displayIdentity
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.ui.main.MainActivity
 import dev.zihowl.dog.ui.sharedtasks.SharedTaskCodec
@@ -60,7 +59,7 @@ class TasksFragment : Fragment() {
         emptyText = view.findViewById(R.id.text_empty_tasks)
 
         adapter = TasksAdapter(
-            onTaskStateChanged = { task -> viewModel.toggleTaskCompletion(task) },
+            onTaskStateChanged = { task -> viewModel.toggleTaskCompletion(task, requireContext()) },
             onItemClick = { task ->
                 if (viewModel.isSelectionMode.value == true) {
                     viewModel.toggleSelection(task)
@@ -191,9 +190,9 @@ class TasksFragment : Fragment() {
     }
 
     /**
-     * Comparte la tarea seleccionada con compañeros (RQF-APP-45): carga los
-     * candidatos del servidor, deja elegir destinatarios y envía la tarea
-     * cifrada. `Compartir con todo el grupo` se modela seleccionando a todos.
+     * Comparte la tarea seleccionada con compañeros (RQF-APP-45). Abre el
+     * `ShareTaskDialogFragment` (búsqueda + "Todo el grupo") y delega el envío
+     * cifrado a [sendSharedTask].
      */
     private fun shareSelectedTask() {
         val task = viewModel.selectedTasks.value?.firstOrNull() ?: return
@@ -212,41 +211,24 @@ class TasksFragment : Fragment() {
         val token = session.accessToken!!
         val client = CollaborationClient()
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            val candidates = client.shareCandidates(baseUrl, token, null)
-            if (candidates.isEmpty()) {
-                Toast.makeText(
-                    requireContext(),
-                    "No hay compañeros disponibles. Configura tu grupo en 'Mi grupo y materias'.",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@launch
+        val dialog = dev.zihowl.dog.ui.sharedtasks.ShareTaskDialogFragment.newInstance(task.title)
+        dialog.setListener(object : dev.zihowl.dog.ui.sharedtasks.ShareTaskDialogFragment.Listener {
+            override fun onConfirm(
+                recipients: List<CollaborationClient.ShareCandidate>,
+                scope: String
+            ) {
+                if (recipients.isEmpty()) {
+                    Toast.makeText(
+                        requireContext(),
+                        "Selecciona al menos un compañero",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return
+                }
+                sendSharedTask(client, baseUrl, token, task, recipients, scope)
             }
-            val labels = candidates
-                .map { displayIdentity(it.fullName, it.username) }
-                .toTypedArray()
-            val checked = BooleanArray(candidates.size)
-            MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Compartir \"${task.title}\"")
-                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                    checked[which] = isChecked
-                }
-                .setPositiveButton("Compartir") { _, _ ->
-                    val recipients = candidates.filterIndexed { i, _ -> checked[i] }
-                    if (recipients.isEmpty()) {
-                        Toast.makeText(
-                            requireContext(),
-                            "Selecciona al menos un compañero",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        return@setPositiveButton
-                    }
-                    val scope = if (recipients.size == candidates.size) "GROUP" else "SELECTED"
-                    sendSharedTask(client, baseUrl, token, task, recipients, scope)
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        }
+        })
+        dialog.show(parentFragmentManager, "ShareTaskDialog")
     }
 
     private fun sendSharedTask(

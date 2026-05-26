@@ -700,6 +700,10 @@ class DogRepository(
     val sharedTaskInbox: LiveData<List<SharedTaskInbox>> =
         activeOwner.switchMap { sharedTaskDao.getInboxForOwnerLive(it) }
 
+    /** Conteo reactivo de tareas compartidas pendientes (para badge del drawer). */
+    val pendingSharedTaskCount: LiveData<Int> =
+        activeOwner.switchMap { sharedTaskDao.pendingCountForOwnerLive(it) }
+
     /** Ids de tareas compartidas ya conocidas localmente (para detectar nuevas). */
     suspend fun knownSharedTaskIds(owner: String): Set<String> {
         return withContext(Dispatchers.IO) { sharedTaskDao.getKnownIds(owner).toSet() }

@@ -46,7 +46,9 @@ class CollaborationClient(
         val username: String,
         val fullName: String,
         val status: String,
-        val remindersSent24h: Int
+        val remindersSent24h: Int,
+        val completed: Boolean = false,
+        val archivedByRecipient: Boolean = false
     )
 
     data class OutboxItem(
@@ -55,6 +57,32 @@ class CollaborationClient(
         val titlePreview: String,
         val recipients: List<RecipientStatus>
     )
+
+    /**
+     * Evento durable de notificación devuelto por `MyNotificationEvents`.
+     * El cliente lo materializa en la bandeja in-app cuando FCM no entregó
+     * el push.
+     */
+    data class NotificationEvent(
+        val id: String,
+        val eventType: String,
+        val sharedTaskId: String?,
+        val actorUserId: String?,
+        val actorUsername: String?,
+        val actorFullName: String?,
+        val titlePreview: String?,
+        val payloadJson: String,
+        val createdAt: String,
+        val acked: Boolean
+    ) {
+        companion object {
+            const val TYPE_TASK_SHARED = "TASK_SHARED"
+            const val TYPE_TASK_ACCEPTED = "TASK_ACCEPTED"
+            const val TYPE_TASK_REJECTED = "TASK_REJECTED"
+            const val TYPE_TASK_REMINDER = "TASK_REMINDER"
+            const val TYPE_TASK_COMPLETED = "TASK_COMPLETED"
+        }
+    }
 
     sealed class ShareResult {
         data class Success(val sharedTaskId: String, val recipientCount: Int) : ShareResult()
@@ -292,7 +320,10 @@ class CollaborationClient(
             query {
               SharedTaskOutbox {
                 sharedTaskId scope titlePreview
-                recipients { userId username fullName status remindersSent24h }
+                recipients {
+                  userId username fullName status remindersSent24h
+                  completed archivedByRecipient
+                }
               }
             }
         """.trimIndent()
@@ -311,7 +342,9 @@ class CollaborationClient(
                                 username = it.optString("username"),
                                 fullName = it.optString("fullName"),
                                 status = it.optString("status"),
-                                remindersSent24h = it.optInt("remindersSent24h", 0)
+                                remindersSent24h = it.optInt("remindersSent24h", 0),
+                                completed = it.optBoolean("completed", false),
+                                archivedByRecipient = it.optBoolean("archivedByRecipient", false)
                             )
                         }
                     }
@@ -324,6 +357,162 @@ class CollaborationClient(
                 }
             },
             onFailure = { emptyList() }
+        )
+    }
+
+    /** Registra un token FCM contra el usuario autenticado. */
+    suspend fun registerDeviceToken(
+        baseUrl: String,
+        accessToken: String,
+        token: String
+    ): Boolean = simpleTokenMutation(baseUrl, accessToken, token, register = true)
+
+    /** Da de baja el token FCM (logout / desinstalación). */
+    suspend fun unregisterDeviceToken(
+        baseUrl: String,
+        accessToken: String,
+        token: String
+    ): Boolean = simpleTokenMutation(baseUrl, accessToken, token, register = false)
+
+    private suspend fun simpleTokenMutation(
+        baseUrl: String,
+        accessToken: String,
+        token: String,
+        register: Boolean
+    ): Boolean {
+        val name = if (register) "RegisterDeviceToken" else "UnregisterDeviceToken"
+        val query = """
+            mutation(${'$'}i: DeviceTokenInput!) {
+              $name(input: ${'$'}i)
+            }
+        """.trimIndent()
+        val variables = JSONObject().put("i", JSONObject().put("token", token))
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { it.firstErrorMessage() == null },
+            onFailure = { t ->
+                Log.w(TAG, "$name failed: ${t.message}")
+                false
+            }
+        )
+    }
+
+    /** El destinatario marca/desmarca completada la tarea. */
+    suspend fun markSharedTaskCompleted(
+        baseUrl: String,
+        accessToken: String,
+        sharedTaskId: String,
+        completed: Boolean
+    ): Boolean {
+        val query = """
+            mutation(${'$'}i: MarkSharedTaskCompletedInput!) {
+              MarkSharedTaskCompleted(input: ${'$'}i)
+            }
+        """.trimIndent()
+        val variables = JSONObject().put(
+            "i",
+            JSONObject()
+                .put("sharedTaskId", sharedTaskId)
+                .put("completed", completed)
+        )
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { it.firstErrorMessage() == null },
+            onFailure = { false }
+        )
+    }
+
+    /** Archiva la tarea por el lado del llamador (owner o destinatario). */
+    suspend fun archiveSharedTask(
+        baseUrl: String,
+        accessToken: String,
+        sharedTaskId: String
+    ): Boolean {
+        val query = """
+            mutation(${'$'}i: ArchiveSharedTaskInput!) {
+              ArchiveSharedTask(input: ${'$'}i)
+            }
+        """.trimIndent()
+        val variables = JSONObject().put(
+            "i",
+            JSONObject().put("sharedTaskId", sharedTaskId)
+        )
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { it.firstErrorMessage() == null },
+            onFailure = { false }
+        )
+    }
+
+    /** Eventos durables — fallback para cuando FCM no entregó. */
+    suspend fun myNotificationEvents(
+        baseUrl: String,
+        accessToken: String,
+        sinceIso: String? = null,
+        limit: Int = 50
+    ): List<NotificationEvent> {
+        val query = """
+            query(${'$'}s: DateTime, ${'$'}l: Int) {
+              MyNotificationEvents(since: ${'$'}s, limit: ${'$'}l) {
+                id eventType sharedTaskId actorUserId actorUsername actorFullName
+                titlePreview payloadJson createdAt acked
+              }
+            }
+        """.trimIndent()
+        val variables = JSONObject().apply {
+            if (sinceIso != null) put("s", sinceIso)
+            put("l", limit)
+        }
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { resp ->
+                val arr = resp.data?.optJSONArray("MyNotificationEvents") ?: JSONArray()
+                (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let {
+                        NotificationEvent(
+                            id = it.optString("id"),
+                            eventType = it.optString("eventType"),
+                            sharedTaskId = it.optString("sharedTaskId").takeIf { s -> s.isNotBlank() && s != "null" },
+                            actorUserId = it.optString("actorUserId").takeIf { s -> s.isNotBlank() && s != "null" },
+                            actorUsername = it.optString("actorUsername").takeIf { s -> s.isNotBlank() && s != "null" },
+                            actorFullName = it.optString("actorFullName").takeIf { s -> s.isNotBlank() && s != "null" },
+                            titlePreview = it.optString("titlePreview").takeIf { s -> s.isNotBlank() && s != "null" },
+                            payloadJson = it.optString("payloadJson"),
+                            createdAt = it.optString("createdAt"),
+                            acked = it.optBoolean("acked", false)
+                        )
+                    }
+                }
+            },
+            onFailure = { emptyList() }
+        )
+    }
+
+    /** Marca como entregados los eventos durables procesados por el cliente. */
+    suspend fun ackNotificationEvents(
+        baseUrl: String,
+        accessToken: String,
+        ids: List<String>
+    ): Boolean {
+        if (ids.isEmpty()) return true
+        val query = """
+            mutation(${'$'}i: AckNotificationEventsInput!) {
+              AckNotificationEvents(input: ${'$'}i)
+            }
+        """.trimIndent()
+        val variables = JSONObject().put(
+            "i",
+            JSONObject().put("ids", JSONArray(ids))
+        )
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { it.firstErrorMessage() == null },
+            onFailure = { false }
         )
     }
 }

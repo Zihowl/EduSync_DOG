@@ -73,7 +73,7 @@ class SubjectDetailFragment : Fragment() {
 
     private fun setupAdapters() {
         tasksAdapter = TasksAdapter(
-            onTaskStateChanged = { task -> tasksViewModel.toggleTaskCompletion(task) },
+            onTaskStateChanged = { task -> tasksViewModel.toggleTaskCompletion(task, requireContext()) },
             onItemClick = { _ -> },
             onItemLongClick = { _ -> },
             onHeaderClick = { headerTitle ->

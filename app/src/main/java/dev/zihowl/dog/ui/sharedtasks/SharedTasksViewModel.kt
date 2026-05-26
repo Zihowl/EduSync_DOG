@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dev.zihowl.dog.DogApplication
 import dev.zihowl.dog.data.model.Notification
 import dev.zihowl.dog.data.model.SharedTaskInbox
+import dev.zihowl.dog.data.model.Task
 import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.data.remote.displayIdentity
 import dev.zihowl.dog.data.repository.DogRepository
@@ -16,8 +17,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
- * Pantalla de colaboración de tareas (RQF-APP-45/46/47): bandeja de tareas
- * recibidas (aceptar/rechazar) y tareas enviadas (recordatorios/toques).
+ * Colaboración de tareas (RQF-APP-45/46/47 + entrega FCM):
+ * - Inbox con preview descifrada localmente para que el destinatario decida
+ *   antes de aceptar.
+ * - Outbox con estado por destinatario incluyendo "completada" para bloquear
+ *   futuros toques cuando el compañero ya terminó.
+ * - Archivar tras una respuesta (sender o destinatario).
  */
 class SharedTasksViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -33,6 +38,10 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
     private val _outbox = MutableLiveData<List<CollaborationClient.OutboxItem>>(emptyList())
     val outbox: LiveData<List<CollaborationClient.OutboxItem>> = _outbox
 
+    /** Previews descifradas por sharedTaskId; faltantes en el mapa = no descifradas. */
+    private val _previews = MutableLiveData<Map<String, TaskPreview>>(emptyMap())
+    val previews: LiveData<Map<String, TaskPreview>> = _previews
+
     private val _loading = MutableLiveData(false)
     val loading: LiveData<Boolean> = _loading
 
@@ -43,7 +52,6 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
         _message.value = null
     }
 
-    /** ¿La cuenta puede colaborar? Requiere sesión con servidor (no invitado). */
     fun canCollaborate(): Boolean =
         !session.isGuestMode && !session.serverBaseUrl.isNullOrBlank() &&
             !session.accessToken.isNullOrBlank()
@@ -59,6 +67,7 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val known = repository.knownSharedTaskIds(owner)
             val remoteInbox = client.inbox(baseUrl, token)
+            val previewMap = HashMap<String, TaskPreview>(_previews.value.orEmpty())
             for (item in remoteInbox) {
                 repository.upsertSharedTask(
                     SharedTaskInbox(
@@ -73,7 +82,9 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                         encKey = item.encKey
                     )
                 )
-                // Notifica solo las tareas compartidas nuevas (RQF-APP-46).
+                SharedTaskCodec.decrypt(item.ciphertext, item.encKey)?.let { task ->
+                    previewMap[item.sharedTaskId] = TaskPreview.from(task)
+                }
                 if (item.sharedTaskId !in known && item.status == "PENDING") {
                     repository.addNotification(
                         Notification(
@@ -83,11 +94,12 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                                 "te compartió: ${item.titlePreview}",
                             type = Notification.TYPE_TASK_SHARED,
                             subjectName = item.titlePreview,
-                            newValue = item.titlePreview
+                            newValue = item.sharedTaskId
                         )
                     )
                 }
             }
+            _previews.value = previewMap
             _outbox.value = client.outbox(baseUrl, token)
             _loading.value = false
         }
@@ -111,10 +123,14 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                     else SharedTaskInbox.STATUS_REJECTED
                     repository.updateSharedTaskStatus(item.sharedTaskId, newStatus)
                     if (accept && result.ciphertext != null && result.encKey != null) {
-                        // Crea una copia local independiente de la tarea (RQNF-APP-44).
                         val task = SharedTaskCodec.decrypt(result.ciphertext, result.encKey)
                         if (task != null) {
-                            repository.addTask(task.copy(owner = owner))
+                            repository.addTask(
+                                task.copy(
+                                    owner = owner,
+                                    linkedSharedTaskId = item.sharedTaskId
+                                )
+                            )
                             _message.value = "Tarea aceptada y agregada a tus tareas"
                         } else {
                             _message.value = "No se pudo descifrar la tarea compartida"
@@ -137,6 +153,10 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
             _message.value = "Esta función requiere conexión con el servidor"
             return
         }
+        if (recipient.completed) {
+            _message.value = "El compañero ya completó esta tarea"
+            return
+        }
         val baseUrl = session.serverBaseUrl ?: return
         val token = session.accessToken ?: return
 
@@ -154,6 +174,48 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
             }
             _outbox.value = client.outbox(baseUrl, token)
             _loading.value = false
+        }
+    }
+
+    /** Archiva la tarea compartida (sender u owner según el contexto). */
+    fun archive(sharedTaskId: String) {
+        if (!canCollaborate()) {
+            _message.value = "Esta función requiere conexión con el servidor"
+            return
+        }
+        val baseUrl = session.serverBaseUrl ?: return
+        val token = session.accessToken ?: return
+
+        viewModelScope.launch {
+            val ok = client.archiveSharedTask(baseUrl, token, sharedTaskId)
+            if (ok) {
+                _outbox.value = client.outbox(baseUrl, token)
+                // Refresca también el inbox (si la respuesta archivó el lado del
+                // destinatario) llamando al server-driven refresh estándar.
+                refresh()
+                _message.value = "Tarea archivada"
+            } else {
+                _message.value = "No se pudo archivar"
+            }
+        }
+    }
+
+    /** Datos descifrados de una tarea para vista previa en la bandeja. */
+    data class TaskPreview(
+        val title: String,
+        val description: String?,
+        val dueDate: Long?,
+        val subjectName: String?,
+        val priority: String
+    ) {
+        companion object {
+            fun from(task: Task) = TaskPreview(
+                title = task.title,
+                description = task.description,
+                dueDate = task.dueDate?.time,
+                subjectName = task.subjectName,
+                priority = task.priority
+            )
         }
     }
 }
