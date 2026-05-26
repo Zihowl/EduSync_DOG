@@ -49,6 +49,9 @@
     <!-- Materia oficial (horario sincronizado del servidor) -->
     <color name="official_subject">#1E88E5</color>
 
+    <!-- Tarea compartida (enviada o recibida vía colaboración). -->
+    <color name="shared_task">#F59E0B</color>
+
     <!-- Dot rojo para badges del drawer y hamburger cuando hay pendientes. -->
     <color name="dog_red_dot">#E53935</color>
 </resources>

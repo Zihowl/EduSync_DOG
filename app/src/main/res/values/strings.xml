@@ -151,4 +151,20 @@
     <string name="about_github">Repositorio en GitHub</string>
     <string name="about_github_url">https://github.com/Zihowl/EduSync_DOG</string>
     <string name="about_version">Versión %1$s</string>
+
+    <!-- Colaboración: badge y toques en la lista de tareas -->
+    <string name="badge_shared">Compartida</string>
+    <string name="action_nudge">Toques</string>
+    <string name="nudge_sheet_title">Mandar toque</string>
+    <string name="nudge_sheet_subtitle">Selecciona al participante que quieres recordar</string>
+    <string name="nudge_button">Tocar</string>
+    <string name="nudge_status_pending">Pendiente</string>
+    <string name="nudge_status_accepted">Aceptada</string>
+    <string name="nudge_status_rejected">Rechazada</string>
+    <string name="nudge_status_completed">Completada</string>
+    <string name="nudge_self">Tú</string>
+    <string name="nudge_empty">No hay participantes para tocar.</string>
+    <string name="nudge_remaining">Te quedan %1$d toques hoy para %2$s</string>
+    <string name="nudge_limit_reached">Límite alcanzado: máximo 3 toques por compañero en 24 h</string>
+    <string name="nudge_no_session">Los toques requieren conexión con el servidor</string>
 </resources>

@@ -28,8 +28,20 @@ data class Task(
      * guarda el `sharedTaskId` de origen para que al marcarla como completada
      * podamos notificar al remitente (RQF-APP-47 + bloqueo de toques).
      */
-    val linkedSharedTaskId: String? = null
+    val linkedSharedTaskId: String? = null,
+    /**
+     * Si esta tarea fue compartida por el usuario actual, guarda el
+     * `sharedTaskId` devuelto por el servidor. Permite marcarla como
+     * "Compartida" en la lista local y abrir la hoja de toques sin tener que
+     * consultar el outbox cada vez.
+     */
+    val sharedOutTaskId: String? = null
 ) : Serializable {
+
+    fun isShared(): Boolean = linkedSharedTaskId != null || sharedOutTaskId != null
+
+    fun sharedTaskId(): String? = linkedSharedTaskId ?: sharedOutTaskId
+
     companion object {
         const val PRIORITY_HIGH = "HIGH"
         const val PRIORITY_MEDIUM = "MEDIUM"

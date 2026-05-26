@@ -19,7 +19,7 @@ import android.util.Log
 import net.sqlcipher.database.SQLiteDatabase
 import net.sqlcipher.database.SupportFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class], version = 15, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class], version = 16, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -179,6 +179,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v16: marcador local de tareas compartidas por el usuario actual.
+         * Cuando `shareTask` regresa exitosamente, guardamos el `sharedTaskId`
+         * en la propia tarea para mostrar el badge "Compartida" y abrir la
+         * hoja de toques sin depender de consultar el outbox del servidor.
+         */
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN sharedOutTaskId TEXT")
+            }
+        }
+
         private const val DB_NAME = "dog_database.db"
         private const val TAG = "AppDatabase"
 
@@ -266,7 +278,8 @@ abstract class AppDatabase : RoomDatabase() {
                     .openHelperFactory(factory)
                     .addMigrations(
                         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
+                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+                        MIGRATION_15_16
                     )
                     .fallbackToDestructiveMigration()
                     .build()
