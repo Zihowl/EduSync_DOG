@@ -17,3 +17,4 @@ local.properties
 **/kotlin-compiler*
 .idea/deploymentTargetSelector.xml
 app/google-services.json
+.idea/deploymentTargetSelector.xml
