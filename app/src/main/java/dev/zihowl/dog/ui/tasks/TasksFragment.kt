@@ -107,6 +107,10 @@ class TasksFragment : Fragment() {
 
         viewModel.activeSharedTaskIds.observe(viewLifecycleOwner) { ids ->
             adapter.setActiveSharedTaskIds(ids)
+            // El menú "Enviar toque" depende del mismo gating que el badge:
+            // forzamos a Android a re-evaluar la visibilidad cuando llega un
+            // refresh con un conjunto nuevo.
+            requireActivity().invalidateOptionsMenu()
         }
 
         viewModel.selectedTasks.observe(viewLifecycleOwner) { selectedTasks ->
@@ -178,8 +182,17 @@ class TasksFragment : Fragment() {
                 menu.findItem(R.id.action_mark_not_completed)?.isVisible = isSelection
                 menu.findItem(R.id.action_share_task)?.isVisible = isSelection && selectedCount == 1
                 val onlyOne = viewModel.selectedTasks.value?.takeIf { it.size == 1 }?.first()
+                // Sólo mostramos "Enviar toque" si la tarea sigue siendo una
+                // colaboración viva (mismo criterio que el badge del adapter):
+                // si ya nadie tiene copia, no tiene sentido ofrecer la acción.
+                // Offline (activeSharedTaskIds == null), confiamos en el flag
+                // local para no parpadear.
+                val activeIds = viewModel.activeSharedTaskIds.value
+                val sid = onlyOne?.sharedTaskId()
+                val stillLive = activeIds?.let { sid != null && sid in it }
+                    ?: (onlyOne?.isShared() == true)
                 menu.findItem(R.id.action_task_nudge)?.isVisible =
-                    isSelection && onlyOne?.isShared() == true
+                    isSelection && onlyOne?.isShared() == true && stillLive
             }
 
             override fun onMenuItemSelected(menuItem: MenuItem): Boolean {

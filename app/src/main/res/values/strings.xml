@@ -132,6 +132,7 @@
     <string name="session_invalid_action">Iniciar sesión</string>
     <string name="exit_confirm_snackbar">Presiona atrás otra vez para salir</string>
     <string name="no_subjects">No hay materias registradas</string>
+    <string name="empty_schedule_text">No has programado ningún evento en tu agenda</string>
     <string name="no_tasks">No hay tareas registradas</string>
     <string name="no_notes">No hay notas registradas</string>
     <string name="widget_schedule_name">Horario DOG</string>

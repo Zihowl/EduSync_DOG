@@ -39,6 +39,23 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM tasks WHERE owner = :owner AND deletedAt IS NULL")
     fun countForOwner(owner: String): Int
 
+    /**
+     * Ids de tareas compartidas vivas localmente para el dueño actual: incluye
+     * tanto las que yo compartí (`sharedOutTaskId`) como las que me compartieron
+     * y acepté (`linkedSharedTaskId`). Sirve para sostener el badge "Compartida"
+     * aún si el destinatario descartó la tarjeta del inbox (lo cual sólo oculta
+     * la notificación; la colaboración sigue viva mientras el receptor mantenga
+     * la copia local).
+     */
+    @Query(
+        "SELECT sharedOutTaskId FROM tasks " +
+            "WHERE owner = :owner AND deletedAt IS NULL AND sharedOutTaskId IS NOT NULL " +
+            "UNION " +
+            "SELECT linkedSharedTaskId FROM tasks " +
+            "WHERE owner = :owner AND deletedAt IS NULL AND linkedSharedTaskId IS NOT NULL"
+    )
+    fun localSharedTaskIdsForOwner(owner: String): List<String>
+
     @Query("DELETE FROM tasks WHERE owner = :owner")
     fun deleteByOwner(owner: String): Int
 

@@ -346,7 +346,7 @@ class CollaborationClient(
         val query = """
             query(${'$'}id: String!) {
               SharedTaskParticipants(sharedTaskId: ${'$'}id) {
-                userId username fullName role status completed remindersSent24h
+                userId username fullName role status completed remindersSent24H
               }
             }
         """.trimIndent()
@@ -355,7 +355,14 @@ class CollaborationClient(
             GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
         }.fold(
             onSuccess = { resp ->
-                if (resp.firstErrorMessage() != null) return@fold null
+                val err = resp.firstErrorMessage()
+                if (err != null) {
+                    android.util.Log.w(
+                        "CollaborationClient",
+                        "SharedTaskParticipants error for id=$sharedTaskId: $err"
+                    )
+                    return@fold null
+                }
                 val arr = resp.data?.optJSONArray("SharedTaskParticipants") ?: JSONArray()
                 (0 until arr.length()).mapNotNull { i ->
                     arr.optJSONObject(i)?.let {
@@ -366,12 +373,19 @@ class CollaborationClient(
                             role = it.optString("role"),
                             status = it.optString("status"),
                             completed = it.optBoolean("completed", false),
-                            remindersSent24h = it.optInt("remindersSent24h", 0)
+                            remindersSent24h = it.optInt("remindersSent24H", 0)
                         )
                     }
                 }
             },
-            onFailure = { null }
+            onFailure = {
+                android.util.Log.w(
+                    "CollaborationClient",
+                    "SharedTaskParticipants network failure for id=$sharedTaskId",
+                    it
+                )
+                null
+            }
         )
     }
 
@@ -381,7 +395,7 @@ class CollaborationClient(
               SharedTaskOutbox {
                 sharedTaskId scope titlePreview
                 recipients {
-                  userId username fullName status remindersSent24h
+                  userId username fullName status remindersSent24H
                   completed archivedByRecipient
                 }
               }
@@ -402,7 +416,7 @@ class CollaborationClient(
                                 username = it.optString("username"),
                                 fullName = it.optString("fullName"),
                                 status = it.optString("status"),
-                                remindersSent24h = it.optInt("remindersSent24h", 0),
+                                remindersSent24h = it.optInt("remindersSent24H", 0),
                                 completed = it.optBoolean("completed", false),
                                 archivedByRecipient = it.optBoolean("archivedByRecipient", false)
                             )

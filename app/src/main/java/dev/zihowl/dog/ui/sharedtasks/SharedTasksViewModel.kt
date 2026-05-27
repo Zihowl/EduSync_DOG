@@ -108,8 +108,13 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
             // Conjunto "vivo" de tareas compartidas: usado para gating del
             // badge en la lista de tareas. Una tarea sigue siendo compartida
             // si yo (receptor) tengo invitación pendiente/aceptada o si yo
-            // (dueño) tengo al menos un destinatario pendiente/aceptado y no
-            // archivado.
+            // (dueño) tengo al menos un destinatario pendiente/aceptado.
+            //
+            // Nota: descartar la tarjeta del inbox sólo oculta la notificación
+            // local; la colaboración sigue viva (el receptor conservó la copia
+            // y puede recibir/enviar toques). Por eso NO usamos
+            // `archivedByRecipient` como kill-switch y, además, unimos los ids
+            // que el cliente mantiene localmente (sharedOutTaskId/linkedSharedTaskId).
             val active = HashSet<String>()
             for (item in remoteInbox) {
                 if (item.status == SharedTaskInbox.STATUS_PENDING ||
@@ -118,11 +123,11 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
             }
             for (item in outboxList) {
                 val anyActive = item.recipients.any { r ->
-                    (r.status == "PENDING" || r.status == "ACCEPTED") &&
-                        !r.archivedByRecipient
+                    r.status == "PENDING" || r.status == "ACCEPTED"
                 }
                 if (anyActive) active.add(item.sharedTaskId)
             }
+            active.addAll(repository.localSharedTaskIds(owner))
             repository.setActiveSharedTaskIds(active)
             _loading.value = false
         }

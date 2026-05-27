@@ -44,7 +44,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"
-            android:text="No hay clases programadas."
+            android:text="@string/empty_schedule_text"
             android:textSize="18sp"
             android:visibility="gone" />
 

@@ -734,6 +734,19 @@ class DogRepository(
         return withContext(Dispatchers.IO) { sharedTaskDao.getKnownIds(owner).toSet() }
     }
 
+    /**
+     * Ids de tareas compartidas que el usuario actual mantiene vivas localmente
+     * (como dueño con `sharedOutTaskId`, o como receptor con `linkedSharedTaskId`).
+     * Se usa para sostener el badge "Compartida" aún cuando el inbox del
+     * receptor fue descartado: la colaboración sigue viva mientras existan
+     * copias locales referenciando ese `sharedTaskId`.
+     */
+    suspend fun localSharedTaskIds(owner: String): Set<String> {
+        return withContext(Dispatchers.IO) {
+            taskDao.localSharedTaskIdsForOwner(owner).toSet()
+        }
+    }
+
     /** Snapshot puntual del inbox compartido (no reactivo) para consultas únicas. */
     suspend fun sharedTaskInboxSnapshot(owner: String): List<SharedTaskInbox> {
         return withContext(Dispatchers.IO) { sharedTaskDao.getInboxForOwner(owner) }
