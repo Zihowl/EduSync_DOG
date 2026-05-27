@@ -31,6 +31,12 @@ class TasksAdapter(
 
     private var displayList: List<Any> = emptyList()
     private var selectedItems: Set<Task> = emptySet()
+    private var activeSharedTaskIds: Set<String>? = null
+
+    fun setActiveSharedTaskIds(ids: Set<String>?) {
+        this.activeSharedTaskIds = ids
+        notifyDataSetChanged()
+    }
 
     fun submitList(newList: List<Any>) {
         this.displayList = newList
@@ -63,7 +69,7 @@ class TasksAdapter(
         } else {
             val task = displayList[position] as Task
             val taskHolder = holder as TaskViewHolder
-            taskHolder.bind(task, onTaskStateChanged, onItemClick, onItemLongClick, onSharedBadgeClick)
+            taskHolder.bind(task, onTaskStateChanged, onItemClick, onItemLongClick, onSharedBadgeClick, activeSharedTaskIds)
 
             val cardView = holder.itemView as CardView
             if (selectedItems.contains(task)) {
@@ -91,7 +97,8 @@ class TasksAdapter(
             listener: (Task) -> Unit,
             clickListener: (Task) -> Unit,
             longClickListener: (Task) -> Unit,
-            sharedBadgeClickListener: (Task) -> Unit
+            sharedBadgeClickListener: (Task) -> Unit,
+            activeSharedTaskIds: Set<String>?
         ) {
             title.text = task.title
             description.text = task.description
@@ -111,7 +118,14 @@ class TasksAdapter(
                 subjectName.visibility = View.GONE
             }
 
-            if (task.isShared()) {
+            // Mostrar el badge sólo si la tarea sigue compartida en realidad:
+            // hay invitación pendiente o un compañero (dueño/destinatario) con
+            // copia viva. Mientras no haya sincronizado el servidor
+            // (activeSharedTaskIds == null), conservamos el badge para no
+            // parpadear offline.
+            val sid = task.sharedTaskId()
+            val stillLive = activeSharedTaskIds?.let { sid != null && sid in it } ?: true
+            if (task.isShared() && stillLive) {
                 badgeShared.visibility = View.VISIBLE
                 badgeShared.setOnClickListener { sharedBadgeClickListener(task) }
             } else {

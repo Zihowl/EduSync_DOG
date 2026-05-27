@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 class TasksFragment : Fragment() {
 
     private lateinit var viewModel: TasksViewModel
+    private lateinit var sharedTasksViewModel: dev.zihowl.dog.ui.sharedtasks.SharedTasksViewModel
     private lateinit var adapter: TasksAdapter
     private lateinit var backPressedCallback: OnBackPressedCallback
     private var emptyText: TextView? = null
@@ -37,6 +38,9 @@ class TasksFragment : Fragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         viewModel = ViewModelProvider(requireActivity())[TasksViewModel::class.java]
+        sharedTasksViewModel = ViewModelProvider(requireActivity())[
+            dev.zihowl.dog.ui.sharedtasks.SharedTasksViewModel::class.java
+        ]
 
         backPressedCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
@@ -79,6 +83,12 @@ class TasksFragment : Fragment() {
         )
         recyclerView.adapter = adapter
         setupObservers()
+        // Refresca el inbox/outbox para reevaluar qué tareas siguen compartidas
+        // (badge en el adapter): elimina el badge cuando ya no hay invitación
+        // pendiente ni compañero con copia.
+        if (sharedTasksViewModel.canCollaborate()) {
+            sharedTasksViewModel.refresh()
+        }
     }
 
     private fun setupObservers() {
@@ -93,6 +103,10 @@ class TasksFragment : Fragment() {
             backPressedCallback.isEnabled = isSelection
             if (!isSelection) updateActionBarTitle("Tareas")
             requireActivity().invalidateOptionsMenu()
+        }
+
+        viewModel.activeSharedTaskIds.observe(viewLifecycleOwner) { ids ->
+            adapter.setActiveSharedTaskIds(ids)
         }
 
         viewModel.selectedTasks.observe(viewLifecycleOwner) { selectedTasks ->

@@ -102,7 +102,28 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             _previews.value = previewMap
-            _outbox.value = client.outbox(baseUrl, token)
+            val outboxList = client.outbox(baseUrl, token)
+            _outbox.value = outboxList
+
+            // Conjunto "vivo" de tareas compartidas: usado para gating del
+            // badge en la lista de tareas. Una tarea sigue siendo compartida
+            // si yo (receptor) tengo invitación pendiente/aceptada o si yo
+            // (dueño) tengo al menos un destinatario pendiente/aceptado y no
+            // archivado.
+            val active = HashSet<String>()
+            for (item in remoteInbox) {
+                if (item.status == SharedTaskInbox.STATUS_PENDING ||
+                    item.status == SharedTaskInbox.STATUS_ACCEPTED
+                ) active.add(item.sharedTaskId)
+            }
+            for (item in outboxList) {
+                val anyActive = item.recipients.any { r ->
+                    (r.status == "PENDING" || r.status == "ACCEPTED") &&
+                        !r.archivedByRecipient
+                }
+                if (anyActive) active.add(item.sharedTaskId)
+            }
+            repository.setActiveSharedTaskIds(active)
             _loading.value = false
         }
     }

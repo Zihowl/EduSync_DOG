@@ -358,6 +358,23 @@ class OfficialScheduleSyncer(
             newValue = newBlock.slotKey(), oldValue = oldBlock.slotKey(),
             blockKey = newBlock.slotKey()
         ))
+
+        // Si en la misma operación también cambió el salón, docente o grupo
+        // del bloque, hay que avisarlo aparte: buildBlockMoved solo describe
+        // el desplazamiento temporal, y de otro modo esos cambios se pierden
+        // porque el slotKey nuevo no existía en el snapshot anterior.
+        buildChange(
+            owner, newBlock, Notification.TYPE_ROOM,
+            oldBlock.classroom, newBlock.classroom
+        )
+        buildChange(
+            owner, newBlock, Notification.TYPE_TEACHER,
+            oldBlock.professorName, newBlock.professorName
+        )
+        buildChange(
+            owner, newBlock, Notification.TYPE_GROUP,
+            oldBlock.groupLabel, newBlock.groupLabel
+        )
     }
 
     /** Notificación de materia añadida o eliminada por completo del horario. */

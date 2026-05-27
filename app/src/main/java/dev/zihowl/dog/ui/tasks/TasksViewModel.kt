@@ -17,6 +17,13 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
 
     val allTasks: LiveData<List<Task>> = repository.allTasks
 
+    /**
+     * Ids de tareas compartidas con relación viva. `null` mientras no se haya
+     * sincronizado con el servidor: en ese caso el badge se muestra según el
+     * estado local de la tarea para no parpadear cuando estamos offline.
+     */
+    val activeSharedTaskIds: LiveData<Set<String>?> = repository.activeSharedTaskIds
+
     val pendingTasks: LiveData<List<Task>> = MutableLiveData()
     val completedTasks: LiveData<List<Task>> = MutableLiveData()
     val notCompletedTasks: LiveData<List<Task>> = MutableLiveData()

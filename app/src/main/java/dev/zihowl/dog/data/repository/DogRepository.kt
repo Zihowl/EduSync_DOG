@@ -714,6 +714,21 @@ class DogRepository(
     val pendingSharedTaskCount: LiveData<Int> =
         activeOwner.switchMap { sharedTaskDao.pendingCountForOwnerLive(it) }
 
+    /**
+     * Ids de tareas compartidas con relación de colaboración "viva":
+     * - Existe una invitación PENDING/ACCEPTED en mi bandeja (soy receptor), o
+     * - Existe al menos un destinatario PENDING/ACCEPTED no archivado en mi outbox (soy dueño).
+     *
+     * `null` = aún no se ha sincronizado con el servidor; la UI debe asumir el
+     * estado previo (mantener el badge) para no parpadear sin red.
+     */
+    private val _activeSharedTaskIds = MutableLiveData<Set<String>?>(null)
+    val activeSharedTaskIds: LiveData<Set<String>?> = _activeSharedTaskIds
+
+    fun setActiveSharedTaskIds(ids: Set<String>) {
+        _activeSharedTaskIds.postValue(ids)
+    }
+
     /** Ids de tareas compartidas ya conocidas localmente (para detectar nuevas). */
     suspend fun knownSharedTaskIds(owner: String): Set<String> {
         return withContext(Dispatchers.IO) { sharedTaskDao.getKnownIds(owner).toSet() }
