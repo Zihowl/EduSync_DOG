@@ -7,6 +7,8 @@ import dev.zihowl.dog.data.remote.CatalogClient
 import dev.zihowl.dog.data.session.SessionManager
 import dev.zihowl.dog.notifications.NotificationHelper
 import dev.zihowl.dog.util.ScheduleFormatter
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -97,8 +99,25 @@ class OfficialScheduleSyncer(
         object SessionInvalid : Result()
     }
 
-    /** Sincroniza el horario del alumno según su configuración guardada. */
-    suspend fun syncForStudent(): Result {
+    companion object {
+        /**
+         * Serializa todas las corridas de `applyAndNotify` del proceso. Como
+         * el login dispara una corrida directa (MainActivity) y otra vía
+         * WorkManager, sin este mutex podrían intercalar el snapshot
+         * before/after y producir notificaciones falsas.
+         */
+        private val syncMutex = Mutex()
+    }
+
+    /**
+     * Sincroniza el horario del alumno según su configuración guardada.
+     *
+     * @param notify si es `false`, materializa el snapshot sin emitir
+     *   notificaciones (se usa cuando el cambio lo originó el propio usuario
+     *   desde "Mi grupo y materias"; el servidor no cambió, solo la
+     *   selección local).
+     */
+    suspend fun syncForStudent(notify: Boolean = true): Result {
         val baseUrl = session.serverBaseUrl ?: return Result.Error("Sin servidor")
         val token = session.accessToken ?: return Result.Error("Sin sesión")
         val groupId = session.selectedGroupId
@@ -116,13 +135,35 @@ class OfficialScheduleSyncer(
             CatalogClient.ScheduleResult.Unauthorized -> return Result.SessionInvalid
         }
 
+        // Defensa contra respuesta cruda vacía: si el servidor no devolvió
+        // ningún slot para los groupIds solicitados pero localmente sí hay
+        // snapshot, asume error transitorio y no toques la BD (evita "Materia
+        // eliminada" en masa). Importante: no se aplica cuando la respuesta
+        // tiene slots pero el combinado queda vacío por filtros del usuario
+        // (descartes/grupo distinto); en ese caso la lista vacía es legítima
+        // y la BD debe vaciarse.
+        if (slots.isEmpty()) {
+            val owner = session.currentOwner()
+            val localHasData = repository.getOfficialBlocks(owner).isNotEmpty()
+            if (localHasData) {
+                android.util.Log.w(
+                    "ScheduleSyncer",
+                    "syncForStudent: respuesta cruda vacía con snapshot local; se omite"
+                )
+                return Result.Error("Respuesta vacía: se omite para evitar borrado")
+            }
+        }
+
         val combined = combineStudentSlots(slots, groupId, subgroupId, config)
-        applyAndNotify(combined, config.discarded)
-        return Result.Success
+        android.util.Log.i(
+            "ScheduleSyncer",
+            "syncForStudent: groupIds=$groupIds rawSlots=${slots.size} combined=${combined.size} notify=$notify"
+        )
+        return applyAndNotify(combined, config.discarded, notify)
     }
 
     /** Importa automáticamente el horario publicado del docente autenticado. */
-    suspend fun syncForTeacher(): Result {
+    suspend fun syncForTeacher(notify: Boolean = true): Result {
         val baseUrl = session.serverBaseUrl ?: return Result.Error("Sin servidor")
         val token = session.accessToken ?: return Result.Error("Sin sesión")
 
@@ -132,30 +173,41 @@ class OfficialScheduleSyncer(
                 return Result.Error(r.cause?.message ?: "Error de red")
             CatalogClient.ScheduleResult.Unauthorized -> return Result.SessionInvalid
         }
-        applyAndNotify(slots, emptySet())
-        return Result.Success
+        return applyAndNotify(slots, emptySet(), notify)
     }
 
     /**
      * Materializa el snapshot por bloque y, comparando contra el snapshot
      * previo, emite notificaciones precisas a nivel de bloque.
+     *
+     * Se serializa con [syncMutex] para evitar que dos corridas concurrentes
+     * (MainActivity y WorkManager al login, periódico y on-resume, etc.)
+     * intercalen lecturas/escrituras del snapshot y produzcan diffs ficticios.
      */
     private suspend fun applyAndNotify(
         slots: List<CatalogClient.RemoteSlot>,
-        discardedNames: Set<String>
-    ) {
+        discardedNames: Set<String>,
+        notify: Boolean
+    ): Result = syncMutex.withLock {
         val owner = session.currentOwner()
-        val firstSync = !session.hasSyncedScheduleFor(owner)
         val before = repository.getOfficialBlocks(owner).associateBy { it.slotKey() }
         repository.syncOfficialSubjects(slots, discardedNames, owner, weekDays)
         val after = repository.getOfficialBlocks(owner).associateBy { it.slotKey() }
-        if (firstSync) {
-            // Bootstrap: solo materializamos, no notificamos para no inundar
-            // al usuario con un aviso por cada materia de su horario.
-            session.markScheduleSyncedFor(owner)
-            return
+
+        // Bootstrap real: la flag es el único indicador autoritativo. Antes
+        // se trataba `before.isEmpty()` como bootstrap, pero eso silenciaba
+        // adiciones legítimas tras un wipe transitorio (p. ej. cuando el
+        // usuario ocultó todas sus materias desde "Mi grupo y materias" y
+        // luego el servidor publicó cambios).
+        val flagBootstrap = !session.hasSyncedScheduleFor(owner)
+        if (!notify || flagBootstrap) {
+            // Solo marcamos la flag cuando realmente quedó un snapshot
+            // poblado: así un fallo parcial no envenena la próxima corrida.
+            if (after.isNotEmpty()) session.markScheduleSyncedFor(owner)
+            return@withLock Result.Success
         }
         detectChanges(before, after, owner, discardedNames)
+        Result.Success
     }
 
     private suspend fun detectChanges(

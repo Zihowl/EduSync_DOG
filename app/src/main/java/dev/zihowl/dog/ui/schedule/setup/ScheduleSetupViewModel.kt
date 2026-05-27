@@ -236,7 +236,10 @@ class ScheduleSetupViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
 
-            when (val r = syncer.syncForStudent()) {
+            // notify=false: el cambio lo hizo el usuario desde esta pantalla,
+            // no hubo un cambio real del servidor; evitar emitir "Materia
+            // eliminada/añadida" por diferencias auto-inducidas.
+            when (val r = syncer.syncForStudent(notify = false)) {
                 is OfficialScheduleSyncer.Result.Success -> {
                     loadPrimarySubjects()
                     saveResult.value = "Horario actualizado."
