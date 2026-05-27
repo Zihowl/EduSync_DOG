@@ -8,10 +8,10 @@ import dev.zihowl.dog.data.model.Notification
 
 @Dao
 interface NotificationDao {
-    @Query("SELECT * FROM notifications WHERE owner = :owner ORDER BY timestamp DESC")
+    @Query("SELECT * FROM notifications WHERE owner = :owner ORDER BY timestamp DESC LIMIT 50")
     fun getAllForOwnerLive(owner: String): LiveData<List<Notification>>
 
-    @Query("SELECT * FROM notifications WHERE owner = :owner ORDER BY timestamp DESC")
+    @Query("SELECT * FROM notifications WHERE owner = :owner ORDER BY timestamp DESC LIMIT 50")
     fun getAllForOwner(owner: String): List<Notification>
 
     @Query("SELECT COUNT(*) FROM notifications WHERE owner = :owner AND isRead = 0")
