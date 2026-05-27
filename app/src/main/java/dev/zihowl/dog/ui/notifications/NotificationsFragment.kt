@@ -6,6 +6,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,15 +30,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,12 +51,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import dev.zihowl.dog.R
@@ -81,6 +93,12 @@ class NotificationsFragment : Fragment() {
     private val previewsHolder =
         mutableStateOf<Map<String, SharedTasksViewModel.TaskPreview>>(emptyMap())
     private val loadingHolder = mutableStateOf(false)
+    private var sharedVmRef: SharedTasksViewModel? = null
+
+    override fun onResume() {
+        super.onResume()
+        sharedVmRef?.refresh()
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -89,6 +107,7 @@ class NotificationsFragment : Fragment() {
     ): View {
         val notificationsVm = ViewModelProvider(this)[NotificationsViewModel::class.java]
         val sharedVm = ViewModelProvider(this)[SharedTasksViewModel::class.java]
+        sharedVmRef = sharedVm
 
         notificationsVm.notifications.observe(viewLifecycleOwner) { list ->
             notificationsHolder.value = list ?: emptyList()
@@ -126,17 +145,16 @@ class NotificationsFragment : Fragment() {
                         sharedInbox = inboxHolder.value,
                         sharedOutbox = outboxHolder.value,
                         previews = previewsHolder.value,
-                        loading = loadingHolder.value,
                         unreadCount = notificationsHolder.value.count { !it.isRead },
                         pendingSharedCount = inboxHolder.value.count {
                             it.status == SharedTaskInbox.STATUS_PENDING
                         },
                         onDismissNotification = notificationsVm::dismiss,
+                        onRestoreNotification = notificationsVm::restore,
                         onClearAllNotifications = notificationsVm::clearAll,
                         onRespond = sharedVm::respond,
                         onRemind = sharedVm::sendReminder,
-                        onDismissShared = sharedVm::dismiss,
-                        onRefreshShared = sharedVm::refresh
+                        onDismissShared = sharedVm::dismiss
                     )
                 }
             }
@@ -162,15 +180,14 @@ private fun InboxTabsScreen(
     sharedInbox: List<SharedTaskInbox>,
     sharedOutbox: List<CollaborationClient.OutboxItem>,
     previews: Map<String, SharedTasksViewModel.TaskPreview>,
-    loading: Boolean,
     unreadCount: Int,
     pendingSharedCount: Int,
     onDismissNotification: (Notification) -> Unit,
+    onRestoreNotification: (Notification) -> Unit,
     onClearAllNotifications: () -> Unit,
     onRespond: (SharedTaskInbox, Boolean) -> Unit,
     onRemind: (String, CollaborationClient.RecipientStatus) -> Unit,
-    onDismissShared: (String) -> Unit,
-    onRefreshShared: () -> Unit
+    onDismissShared: (String) -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = initialTab) { 2 }
     val scope = rememberCoroutineScope()
@@ -196,17 +213,16 @@ private fun InboxTabsScreen(
                 0 -> NotificationsScreen(
                     items = notifications,
                     onDismiss = onDismissNotification,
+                    onRestore = onRestoreNotification,
                     onClearAll = onClearAllNotifications
                 )
                 1 -> SharedTasksScreen(
                     inbox = sharedInbox,
                     outbox = sharedOutbox,
                     previews = previews,
-                    loading = loading,
                     onRespond = onRespond,
                     onRemind = onRemind,
-                    onDismiss = onDismissShared,
-                    onRefresh = onRefreshShared
+                    onDismiss = onDismissShared
                 )
             }
         }
@@ -233,36 +249,57 @@ private fun TabLabel(text: String, showDot: Boolean) {
 private fun NotificationsScreen(
     items: List<Notification>,
     onDismiss: (Notification) -> Unit,
+    onRestore: (Notification) -> Unit,
     onClearAll: () -> Unit
 ) {
-    if (items.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "No tienes notificaciones.\nTe avisaremos cuando cambie el salón, " +
-                    "horario o docente de tus materias.",
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(32.dp)
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val dismissWithUndo: (Notification) -> Unit = { notification ->
+        onDismiss(notification)
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = "Notificación descartada",
+                actionLabel = "Deshacer",
+                duration = SnackbarDuration.Short
             )
+            if (result == SnackbarResult.ActionPerformed) onRestore(notification)
         }
-        return
     }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.End
-        ) {
-            TextButton(onClick = onClearAll) { Text("Borrar todas") }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = Color.Transparent
+    ) { padding ->
+        if (items.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No tienes notificaciones.\nTe avisaremos cuando cambie el salón, " +
+                        "horario o docente de tus materias.",
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(32.dp)
+                )
+            }
+            return@Scaffold
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(items, key = { it.id }) { notification ->
-                SwipeableNotification(notification, onDismiss)
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onClearAll) { Text("Borrar todas") }
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items, key = { it.id }) { notification ->
+                    SwipeableNotification(notification, dismissWithUndo)
+                }
             }
         }
     }
@@ -273,38 +310,81 @@ private fun SwipeableNotification(
     notification: Notification,
     onDismiss: (Notification) -> Unit
 ) {
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) {
-                onDismiss(notification)
-                true
-            } else {
-                false
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    var width by remember { mutableStateOf(1) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { width = it.width.coerceAtLeast(1) }
+            .pointerInput(notification.id) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var claimed = false
+                    var rejected = false
+                    while (!rejected) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (claimed) {
+                                scope.launch {
+                                    if (offsetX.value >= width * 0.5f) {
+                                        offsetX.animateTo(width.toFloat())
+                                        onDismiss(notification)
+                                    } else {
+                                        offsetX.animateTo(0f)
+                                    }
+                                }
+                            }
+                            break
+                        }
+                        val delta = change.positionChange()
+                        if (!claimed) {
+                            totalDx += delta.x
+                            totalDy += delta.y
+                            if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx)) {
+                                rejected = true
+                                break
+                            }
+                            if (totalDx > touchSlop && abs(totalDx) > abs(totalDy)) {
+                                claimed = true
+                                change.consume()
+                                scope.launch { offsetX.snapTo(totalDx) }
+                            } else if (totalDx < -touchSlop) {
+                                rejected = true
+                                break
+                            }
+                        } else {
+                            val newValue = (offsetX.value + delta.x).coerceAtLeast(0f)
+                            scope.launch { offsetX.snapTo(newValue) }
+                            change.consume()
+                        }
+                    }
+                }
             }
-        }
-    )
-    SwipeToDismissBox(
-        state = dismissState,
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Color(0xFFB00020),
-                        RoundedCornerShape(14.dp)
-                    )
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Text(
-                    text = "Descartar",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
     ) {
-        NotificationCard(notification)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color(0xFFB00020), RoundedCornerShape(14.dp))
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = "Descartar",
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Box(
+            modifier = Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
+        ) {
+            NotificationCard(notification)
+        }
     }
 }
 

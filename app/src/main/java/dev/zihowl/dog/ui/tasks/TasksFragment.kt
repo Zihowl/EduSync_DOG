@@ -74,7 +74,8 @@ class TasksFragment : Fragment() {
                     HEADER_NOT_COMPLETED -> viewModel.toggleNotCompletedExpansion()
                     HEADER_COMPLETED -> viewModel.toggleCompletedExpansion()
                 }
-            }
+            },
+            onSharedBadgeClick = { task -> openNudgeSheet(task) }
         )
         recyclerView.adapter = adapter
         setupObservers()
@@ -277,6 +278,10 @@ class TasksFragment : Fragment() {
 
     private fun openNudgeSheet() {
         val task = viewModel.selectedTasks.value?.singleOrNull() ?: return
+        openNudgeSheet(task)
+    }
+
+    private fun openNudgeSheet(task: Task) {
         val sharedId = task.sharedTaskId() ?: return
         dev.zihowl.dog.ui.sharedtasks.NudgeParticipantsBottomSheet
             .newInstance(sharedId, isOwner = task.sharedOutTaskId != null)

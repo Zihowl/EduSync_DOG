@@ -82,6 +82,12 @@ class SubjectDetailFragment : Fragment() {
                     HEADER_COMPLETED -> isCompletedTasksExpanded = !isCompletedTasksExpanded
                 }
                 updateAllUI(view)
+            },
+            onSharedBadgeClick = { task ->
+                val sharedId = task.sharedTaskId() ?: return@TasksAdapter
+                dev.zihowl.dog.ui.sharedtasks.NudgeParticipantsBottomSheet
+                    .newInstance(sharedId, isOwner = task.sharedOutTaskId != null)
+                    .show(parentFragmentManager, "NudgeParticipantsSheet")
             }
         )
         notesAdapter = NotesAdapter(

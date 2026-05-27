@@ -20,7 +20,8 @@ class TasksAdapter(
     private val onTaskStateChanged: (Task) -> Unit,
     private val onItemClick: (Task) -> Unit,
     private val onItemLongClick: (Task) -> Unit,
-    private val onHeaderClick: (String) -> Unit
+    private val onHeaderClick: (String) -> Unit,
+    private val onSharedBadgeClick: (Task) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     companion object {
@@ -62,7 +63,7 @@ class TasksAdapter(
         } else {
             val task = displayList[position] as Task
             val taskHolder = holder as TaskViewHolder
-            taskHolder.bind(task, onTaskStateChanged, onItemClick, onItemLongClick)
+            taskHolder.bind(task, onTaskStateChanged, onItemClick, onItemLongClick, onSharedBadgeClick)
 
             val cardView = holder.itemView as CardView
             if (selectedItems.contains(task)) {
@@ -89,7 +90,8 @@ class TasksAdapter(
             task: Task,
             listener: (Task) -> Unit,
             clickListener: (Task) -> Unit,
-            longClickListener: (Task) -> Unit
+            longClickListener: (Task) -> Unit,
+            sharedBadgeClickListener: (Task) -> Unit
         ) {
             title.text = task.title
             description.text = task.description
@@ -109,7 +111,13 @@ class TasksAdapter(
                 subjectName.visibility = View.GONE
             }
 
-            badgeShared.visibility = if (task.isShared()) View.VISIBLE else View.GONE
+            if (task.isShared()) {
+                badgeShared.visibility = View.VISIBLE
+                badgeShared.setOnClickListener { sharedBadgeClickListener(task) }
+            } else {
+                badgeShared.visibility = View.GONE
+                badgeShared.setOnClickListener(null)
+            }
 
             priority.text = "Prioridad: " + when (task.priority) {
                 Task.PRIORITY_HIGH -> "Alta"

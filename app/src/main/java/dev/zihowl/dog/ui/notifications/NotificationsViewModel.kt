@@ -40,6 +40,13 @@ class NotificationsViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /** Restaura una notificación descartada (acción "Deshacer" del Snackbar). */
+    fun restore(notification: Notification) {
+        viewModelScope.launch {
+            repository.addNotification(notification)
+        }
+    }
+
     /** Borra todas las notificaciones del usuario activo. */
     fun clearAll() {
         viewModelScope.launch {

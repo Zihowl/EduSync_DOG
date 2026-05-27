@@ -52,21 +52,11 @@ internal fun SharedTasksScreen(
     inbox: List<SharedTaskInbox>,
     outbox: List<CollaborationClient.OutboxItem>,
     previews: Map<String, SharedTasksViewModel.TaskPreview>,
-    loading: Boolean,
     onRespond: (SharedTaskInbox, Boolean) -> Unit,
     onRemind: (String, CollaborationClient.RecipientStatus) -> Unit,
-    onDismiss: (String) -> Unit,
-    onRefresh: () -> Unit
+    onDismiss: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.End
-        ) {
-            TextButton(onClick = onRefresh, enabled = !loading) {
-                Text(if (loading) "Actualizando…" else "Actualizar")
-            }
-        }
         if (inbox.isEmpty() && outbox.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
