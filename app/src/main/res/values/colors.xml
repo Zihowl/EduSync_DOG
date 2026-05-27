@@ -54,4 +54,8 @@
 
     <!-- Dot rojo para badges del drawer y hamburger cuando hay pendientes. -->
     <color name="dog_red_dot">#E53935</color>
+
+    <!-- Snackbar de confirmación de salida: contraste invertido respecto al fondo. -->
+    <color name="exit_snackbar_background">#1A1B20</color>
+    <color name="exit_snackbar_foreground">#FFFFFF</color>
 </resources>

@@ -22,7 +22,8 @@ import kotlinx.coroutines.runBlocking
  *   antes de aceptar.
  * - Outbox con estado por destinatario incluyendo "completada" para bloquear
  *   futuros toques cuando el compañero ya terminó.
- * - Archivar tras una respuesta (sender o destinatario).
+ * - Descartar tras una respuesta (sender o destinatario): borra la fila local
+ *   y archiva en el servidor para que no reaparezca.
  */
 class SharedTasksViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -178,25 +179,23 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    /** Archiva la tarea compartida (sender u owner según el contexto). */
-    fun archive(sharedTaskId: String) {
-        if (!canCollaborate()) {
-            _message.value = "Esta función requiere conexión con el servidor"
-            return
-        }
-        val baseUrl = session.serverBaseUrl ?: return
-        val token = session.accessToken ?: return
-
+    /**
+     * Descarta la tarjeta de la bandeja una vez que el usuario ya actuó sobre
+     * ella (aceptó/rechazó como destinatario, o ya no le interesa darle
+     * seguimiento como emisor). Elimina la fila local de inmediato para que
+     * desaparezca de la lista, y en segundo plano archiva la tarea en el
+     * servidor para que no vuelva a aparecer en el próximo `refresh()`.
+     */
+    fun dismiss(sharedTaskId: String) {
         viewModelScope.launch {
-            val ok = client.archiveSharedTask(baseUrl, token, sharedTaskId)
-            if (ok) {
-                _outbox.value = client.outbox(baseUrl, token)
-                // Refresca también el inbox (si la respuesta archivó el lado del
-                // destinatario) llamando al server-driven refresh estándar.
-                refresh()
-                _message.value = "Tarea archivada"
-            } else {
-                _message.value = "No se pudo archivar"
+            repository.deleteSharedTask(sharedTaskId)
+            if (canCollaborate()) {
+                val baseUrl = session.serverBaseUrl ?: return@launch
+                val token = session.accessToken ?: return@launch
+                val ok = client.archiveSharedTask(baseUrl, token, sharedTaskId)
+                if (ok) {
+                    _outbox.value = client.outbox(baseUrl, token)
+                }
             }
         }
     }

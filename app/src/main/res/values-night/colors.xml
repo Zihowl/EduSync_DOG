@@ -40,4 +40,8 @@
     <color name="on_error">#690005</color>
     <color name="error_container">#93000A</color>
     <color name="on_error_container">#FFDAD6</color>
+
+    <!-- Snackbar de confirmación de salida: contraste invertido respecto al fondo. -->
+    <color name="exit_snackbar_background">#E4E2E9</color>
+    <color name="exit_snackbar_foreground">#1A1B20</color>
 </resources>

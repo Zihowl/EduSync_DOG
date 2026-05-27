@@ -5,6 +5,8 @@ import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,62 +15,101 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.dimensionResource
-import dev.zihowl.dog.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.Notification
+import dev.zihowl.dog.data.model.SharedTaskInbox
+import dev.zihowl.dog.data.remote.CollaborationClient
+import dev.zihowl.dog.ui.sharedtasks.SharedTasksViewModel
+import kotlinx.coroutines.launch
 
 /**
- * Bandeja in-app de notificaciones (RQF-APP-27/28/29). Se muestra en el
- * contenedor de fragmentos de `MainActivity`, abierta desde la sidebar.
+ * Bandeja unificada de "notificaciones" en dos pestañas:
  *
- * Las notificaciones se descartan deslizándolas, o todas a la vez con el
- * botón "Borrar todas".
+ * 1. **Notificaciones**: avisos persistidos de cambios de horario/salón/docente
+ *    y eventos colaborativos (RQF-APP-27/28/29). Solo lectura + descartar.
+ * 2. **Tareas compartidas**: bandeja accionable de tareas compartidas
+ *    (RQF-APP-45/46/47) con recibidas (aceptar/rechazar/descartar) y enviadas
+ *    (recordar/descartar).
+ *
+ * El acceso desde una notificación push de tipo `TASK_SHARED` debe llegar a la
+ * pestaña 2 directamente; el resto a la 1.
  */
 class NotificationsFragment : Fragment() {
 
-    private val itemsHolder = mutableStateOf<List<Notification>>(emptyList())
+    private val notificationsHolder = mutableStateOf<List<Notification>>(emptyList())
+    private val inboxHolder = mutableStateOf<List<SharedTaskInbox>>(emptyList())
+    private val outboxHolder = mutableStateOf<List<CollaborationClient.OutboxItem>>(emptyList())
+    private val previewsHolder =
+        mutableStateOf<Map<String, SharedTasksViewModel.TaskPreview>>(emptyMap())
+    private val loadingHolder = mutableStateOf(false)
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        val viewModel = ViewModelProvider(this)[NotificationsViewModel::class.java]
-        viewModel.notifications.observe(viewLifecycleOwner) { list ->
-            itemsHolder.value = list ?: emptyList()
+        val notificationsVm = ViewModelProvider(this)[NotificationsViewModel::class.java]
+        val sharedVm = ViewModelProvider(this)[SharedTasksViewModel::class.java]
+
+        notificationsVm.notifications.observe(viewLifecycleOwner) { list ->
+            notificationsHolder.value = list ?: emptyList()
         }
-        // Marca como leídas al abrir la bandeja.
-        viewModel.markAllRead()
+        notificationsVm.markAllRead()
+
+        sharedVm.inbox.observe(viewLifecycleOwner) { inboxHolder.value = it ?: emptyList() }
+        sharedVm.outbox.observe(viewLifecycleOwner) { outboxHolder.value = it ?: emptyList() }
+        sharedVm.previews.observe(viewLifecycleOwner) {
+            previewsHolder.value = it ?: emptyMap()
+        }
+        sharedVm.loading.observe(viewLifecycleOwner) { loadingHolder.value = it ?: false }
+        sharedVm.message.observe(viewLifecycleOwner) { msg ->
+            if (!msg.isNullOrBlank()) {
+                Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
+                sharedVm.consumeMessage()
+            }
+        }
+        sharedVm.refresh()
+
+        val initialTab = arguments?.getInt(ARG_INITIAL_TAB, 0)?.coerceIn(0, 1) ?: 0
 
         return ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -79,14 +120,111 @@ class NotificationsFragment : Fragment() {
                 androidx.compose.material3.MaterialTheme(
                     colorScheme = if (isDark) darkColorScheme() else lightColorScheme()
                 ) {
-                    NotificationsScreen(
-                        items = itemsHolder.value,
-                        onDismiss = viewModel::dismiss,
-                        onClearAll = viewModel::clearAll,
-                        onOpenSettings = {}
+                    InboxTabsScreen(
+                        initialTab = initialTab,
+                        notifications = notificationsHolder.value,
+                        sharedInbox = inboxHolder.value,
+                        sharedOutbox = outboxHolder.value,
+                        previews = previewsHolder.value,
+                        loading = loadingHolder.value,
+                        unreadCount = notificationsHolder.value.count { !it.isRead },
+                        pendingSharedCount = inboxHolder.value.count {
+                            it.status == SharedTaskInbox.STATUS_PENDING
+                        },
+                        onDismissNotification = notificationsVm::dismiss,
+                        onClearAllNotifications = notificationsVm::clearAll,
+                        onRespond = sharedVm::respond,
+                        onRemind = sharedVm::sendReminder,
+                        onDismissShared = sharedVm::dismiss,
+                        onRefreshShared = sharedVm::refresh
                     )
                 }
             }
+        }
+    }
+
+    companion object {
+        const val ARG_INITIAL_TAB = "initial_tab"
+        const val TAB_NOTIFICATIONS = 0
+        const val TAB_SHARED_TASKS = 1
+
+        fun newInstance(initialTab: Int = TAB_NOTIFICATIONS): NotificationsFragment =
+            NotificationsFragment().apply {
+                arguments = Bundle().apply { putInt(ARG_INITIAL_TAB, initialTab) }
+            }
+    }
+}
+
+@Composable
+private fun InboxTabsScreen(
+    initialTab: Int,
+    notifications: List<Notification>,
+    sharedInbox: List<SharedTaskInbox>,
+    sharedOutbox: List<CollaborationClient.OutboxItem>,
+    previews: Map<String, SharedTasksViewModel.TaskPreview>,
+    loading: Boolean,
+    unreadCount: Int,
+    pendingSharedCount: Int,
+    onDismissNotification: (Notification) -> Unit,
+    onClearAllNotifications: () -> Unit,
+    onRespond: (SharedTaskInbox, Boolean) -> Unit,
+    onRemind: (String, CollaborationClient.RecipientStatus) -> Unit,
+    onDismissShared: (String) -> Unit,
+    onRefreshShared: () -> Unit
+) {
+    val pagerState = rememberPagerState(initialPage = initialTab) { 2 }
+    val scope = rememberCoroutineScope()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = pagerState.currentPage) {
+            Tab(
+                selected = pagerState.currentPage == 0,
+                onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
+                text = { TabLabel("Notificaciones", showDot = unreadCount > 0) }
+            )
+            Tab(
+                selected = pagerState.currentPage == 1,
+                onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
+                text = { TabLabel("Tareas compartidas", showDot = pendingSharedCount > 0) }
+            )
+        }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
+                0 -> NotificationsScreen(
+                    items = notifications,
+                    onDismiss = onDismissNotification,
+                    onClearAll = onClearAllNotifications
+                )
+                1 -> SharedTasksScreen(
+                    inbox = sharedInbox,
+                    outbox = sharedOutbox,
+                    previews = previews,
+                    loading = loading,
+                    onRespond = onRespond,
+                    onRemind = onRemind,
+                    onDismiss = onDismissShared,
+                    onRefresh = onRefreshShared
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabLabel(text: String, showDot: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text = text)
+        if (showDot) {
+            Spacer(Modifier.size(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .offset(y = (-6).dp)
+                    .background(Color(0xFFE53935), CircleShape)
+            )
         }
     }
 }
@@ -95,8 +233,7 @@ class NotificationsFragment : Fragment() {
 private fun NotificationsScreen(
     items: List<Notification>,
     onDismiss: (Notification) -> Unit,
-    onClearAll: () -> Unit,
-    onOpenSettings: () -> Unit
+    onClearAll: () -> Unit
 ) {
     if (items.isEmpty()) {
         Box(

@@ -96,12 +96,46 @@ class MainActivity : AppCompatActivity(),
                 return
             }
             lastBackPressMillis = now
-            com.google.android.material.snackbar.Snackbar.make(
-                contentMainView,
-                R.string.exit_confirm_snackbar,
-                com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
-            ).show()
+            showExitConfirmSnackbar()
         }
+    }
+
+    private fun showExitConfirmSnackbar() {
+        val snackbar = com.google.android.material.snackbar.Snackbar.make(
+            contentMainView,
+            R.string.exit_confirm_snackbar,
+            com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
+        )
+        if (::tabLayout.isInitialized) {
+            snackbar.anchorView = tabLayout
+        }
+        val view = snackbar.view
+        view.background = androidx.core.content.ContextCompat.getDrawable(
+            this, R.drawable.bg_exit_snackbar
+        )
+        val horizontalMargin = resources.getDimensionPixelSize(R.dimen.space_md)
+        val verticalMargin = resources.getDimensionPixelSize(R.dimen.space_sm)
+        (view.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.leftMargin = horizontalMargin
+            lp.rightMargin = horizontalMargin
+            lp.bottomMargin = verticalMargin
+            view.layoutParams = lp
+        }
+        view.elevation = resources.displayMetrics.density * 6f
+        val foreground = androidx.core.content.ContextCompat.getColor(this, R.color.exit_snackbar_foreground)
+        val textView = view.findViewById<TextView>(
+            com.google.android.material.R.id.snackbar_text
+        )
+        textView.setTextColor(foreground)
+        textView.gravity = android.view.Gravity.CENTER_VERTICAL
+        textView.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            R.drawable.ic_arrow_back, 0, 0, 0
+        )
+        textView.compoundDrawablePadding = resources.getDimensionPixelSize(R.dimen.space_sm)
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
+            textView, android.content.res.ColorStateList.valueOf(foreground)
+        )
+        snackbar.show()
     }
 
     private val mainBackCallback = object : OnBackPressedCallback(false) {
@@ -184,10 +218,9 @@ class MainActivity : AppCompatActivity(),
         }
         if (intent?.getBooleanExtra(EXTRA_OPEN_SHARED_TASKS, false) == true) {
             intent.removeExtra(EXTRA_OPEN_SHARED_TASKS)
-            // El highlight por sharedTaskId lo consumiría SharedTasksFragment
-            // si más adelante queremos resaltar la fila concreta; por ahora
-            // basta con abrir la bandeja correcta.
-            showSharedTasksFragment()
+            showNotificationsFragment(
+                dev.zihowl.dog.ui.notifications.NotificationsFragment.TAB_SHARED_TASKS
+            )
         }
         consumeScheduleHighlight(intent)
 
@@ -559,51 +592,75 @@ class MainActivity : AppCompatActivity(),
     }
 
     /**
-     * Contadores reactivos en el drawer: "Tareas compartidas (N)" cuando hay
-     * tareas pendientes de responder; "Notificaciones (N)" para no leídas.
-     * Además muestra un badge numérico sobre el ícono del hamburger del
-     * toolbar con la suma de pendientes.
+     * Contadores reactivos en el drawer y el toolbar. La bandeja unificada de
+     * "Notificaciones" incluye tareas compartidas pendientes, así que el dot
+     * sobre la campanita y el dot del hamburger usan la suma de ambos.
      */
     private fun wireDrawerBadges() {
         val nav = findViewById<NavigationView>(R.id.nav_view)
-        repository.pendingSharedTaskCount.observe(this) { count ->
-            setDrawerItemBadge(nav, R.id.nav_share_task, count ?: 0)
+        val update = {
+            val pending = (repository.pendingSharedTaskCount.value ?: 0) +
+                (repository.unreadNotificationCount.value ?: 0)
+            setDrawerItemDot(nav, R.id.nav_notifications, pending > 0)
             updateHamburgerBadge()
         }
-        repository.unreadNotificationCount.observe(this) { count ->
-            setDrawerItemBadge(nav, R.id.nav_notifications, count ?: 0)
-            updateHamburgerBadge()
+        repository.pendingSharedTaskCount.observe(this) { update() }
+        repository.unreadNotificationCount.observe(this) { update() }
+    }
+
+    /** Cache de los iconos originales del menú para poder restaurarlos al apagar el dot. */
+    private val drawerBaseIcons = mutableMapOf<Int, android.graphics.drawable.Drawable>()
+
+    /**
+     * Dibuja (o quita) un círculo rojo pequeño sobre el icono del item del
+     * drawer. Se usa para señalizar pendientes sin contar números.
+     *
+     * Nota: `NavigationMenuPresenter` cachea ViewHolders y suele reusar el
+     * icono original. Al sustituir `item.icon` el presenter rebind-ea con el
+     * nuevo drawable; no hace falta `actionView` (que producía la "burbuja
+     * con número" después del texto, no es lo que queremos).
+     */
+    private fun setDrawerItemDot(nav: NavigationView, itemId: Int, hasPending: Boolean) {
+        val item = nav.menu.findItem(itemId) ?: return
+        val baseIcon = drawerBaseIcons.getOrPut(itemId) {
+            (item.icon ?: return).constantState?.newDrawable()?.mutate() ?: item.icon!!
+        }
+        item.icon = if (!hasPending) {
+            baseIcon.constantState?.newDrawable()?.mutate() ?: baseIcon
+        } else {
+            buildIconWithDot(baseIcon)
         }
     }
 
     /**
-     * Mantiene un TextView persistente como `actionView` del item, solo
-     * cambiando texto/visibilidad. Asignar `actionView = null` para limpiar
-     * no siempre se refleja porque `NavigationMenuPresenter` cachea los
-     * ViewHolders.
+     * Compose un `LayerDrawable` con el icono base (24dp) y un punto rojo en la
+     * esquina superior derecha. El punto se dimensiona en píxeles según la
+     * densidad para verse uniforme en todas las pantallas.
      */
-    private fun setDrawerItemBadge(nav: NavigationView, itemId: Int, count: Int) {
-        val item = nav.menu.findItem(itemId) ?: return
-        val tv = (item.actionView as? TextView) ?: TextView(this).apply {
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = 12f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = androidx.core.content.ContextCompat
-                .getDrawable(this@MainActivity, R.drawable.bg_drawer_badge)
-            val px = (resources.displayMetrics.density * 6).toInt()
-            setPadding(px, 0, px, 0)
-            minWidth = (resources.displayMetrics.density * 22).toInt()
-            gravity = android.view.Gravity.CENTER
-            item.actionView = this
+    private fun buildIconWithDot(base: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
+        val density = resources.displayMetrics.density
+        val iconSize = (24 * density).toInt()
+        val dotSize = (8 * density).toInt()
+        val dot = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.dog_red_dot))
+            setSize(dotSize, dotSize)
         }
-        if (count <= 0) {
-            tv.visibility = View.GONE
-        } else {
-            tv.text = if (count > 99) "99+" else count.toString()
-            tv.visibility = View.VISIBLE
-        }
+        val baseCopy = base.constantState?.newDrawable()?.mutate() ?: base
+        val layer = android.graphics.drawable.LayerDrawable(arrayOf(baseCopy, dot))
+        layer.setLayerSize(0, iconSize, iconSize)
+        layer.setLayerSize(1, dotSize, dotSize)
+        // Ubica el punto pegado a la esquina superior derecha del icono.
+        layer.setLayerGravity(1, android.view.Gravity.TOP or android.view.Gravity.END)
+        return layer
     }
 
+    /**
+     * Dot rojo sobre el icono del hamburger del toolbar. El offset negativo lo
+     * "pega" a la esquina superior derecha del icono real; sin offset el
+     * BadgeDrawable lo posiciona contra el bounding box del ImageButton (que
+     * tiene padding interno) y se ve alejado.
+     */
     private fun updateHamburgerBadge() {
         val pending = (repository.pendingSharedTaskCount.value ?: 0) +
             (repository.unreadNotificationCount.value ?: 0)
@@ -612,12 +669,14 @@ class MainActivity : AppCompatActivity(),
             val badge = hamburgerBadge ?: BadgeDrawable.create(this).also {
                 it.backgroundColor = androidx.core.content.ContextCompat
                     .getColor(this, R.color.dog_red_dot)
-                it.badgeTextColor = android.graphics.Color.WHITE
-                it.maxCharacterCount = 3
+                it.badgeGravity = BadgeDrawable.TOP_END
+                val d = resources.displayMetrics.density
+                it.horizontalOffset = (10 * d).toInt()
+                it.verticalOffset = (10 * d).toInt()
                 BadgeUtils.attachBadgeDrawable(it, anchor)
                 hamburgerBadge = it
             }
-            badge.number = pending
+            // Dot sin número: simplemente visible cuando hay pendientes.
             badge.isVisible = pending > 0
         }
     }
@@ -872,20 +931,8 @@ class MainActivity : AppCompatActivity(),
                 showNotificationsFragment()
                 return true
             }
-            R.id.nav_share_task -> {
-                if (sessionManager.role == SessionManager.ROLE_DOCENTE) return true
-                showSharedTasksFragment()
-                return true
-            }
         }
         return true
-    }
-
-    private fun showSharedTasksFragment() {
-        showContainerFragment(
-            "Tareas compartidas",
-            dev.zihowl.dog.ui.sharedtasks.SharedTasksFragment::class.java
-        )
     }
 
     private fun showTeacherSchedulesFragment() {
@@ -939,10 +986,13 @@ class MainActivity : AppCompatActivity(),
         updateMainBackCallback()
     }
 
-    private fun showNotificationsFragment() {
+    private fun showNotificationsFragment(
+        initialTab: Int = dev.zihowl.dog.ui.notifications.NotificationsFragment.TAB_NOTIFICATIONS
+    ) {
         showContainerFragment(
             "Notificaciones",
-            dev.zihowl.dog.ui.notifications.NotificationsFragment::class.java
+            dev.zihowl.dog.ui.notifications.NotificationsFragment::class.java,
+            fragmentInstance = dev.zihowl.dog.ui.notifications.NotificationsFragment.newInstance(initialTab)
         )
     }
 
@@ -967,7 +1017,13 @@ class MainActivity : AppCompatActivity(),
         addToBackStack: Boolean = false,
         backStackTag: String? = null,
         previousTitle: String? = null,
-        previousFragmentClass: Class<out androidx.fragment.app.Fragment>? = null
+        previousFragmentClass: Class<out androidx.fragment.app.Fragment>? = null,
+        /**
+         * Permite a quien llama pasar una instancia ya configurada (p. ej. con
+         * argumentos). Si se omite, se construye con el constructor sin args
+         * usando reflexión, como antes.
+         */
+        fragmentInstance: androidx.fragment.app.Fragment? = null
     ) {
         contentMainView.visibility = View.GONE
         tabLayout.visibility = View.GONE
@@ -978,7 +1034,10 @@ class MainActivity : AppCompatActivity(),
         val existing = supportFragmentManager.findFragmentById(R.id.fragment_container)
         if (existing == null || existing::class.java != fragmentClass) {
             val tx = supportFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, fragmentClass.getDeclaredConstructor().newInstance())
+                .replace(
+                    R.id.fragment_container,
+                    fragmentInstance ?: fragmentClass.getDeclaredConstructor().newInstance()
+                )
             if (addToBackStack) {
                 tx.addToBackStack(backStackTag)
                 if (previousTitle != null && previousFragmentClass != null) {
@@ -1099,9 +1158,6 @@ class MainActivity : AppCompatActivity(),
         }
 
         if (sessionManager.isGuestMode) {
-            navigationView.menu.findItem(R.id.nav_share_task)?.let {
-                it.isVisible = false; it.isEnabled = false
-            }
             navigationView.menu.findItem(R.id.nav_teacher_schedules)?.let {
                 it.isVisible = false; it.isEnabled = false
             }
@@ -1115,15 +1171,11 @@ class MainActivity : AppCompatActivity(),
                 it.isVisible = sessionManager.role != SessionManager.ROLE_DOCENTE
                 it.isEnabled = true
             }
-            // Notificaciones de cambios de horario: alumnos y docentes.
+            // Notificaciones de cambios de horario y bandeja de tareas
+            // compartidas (en una pestaña): visible para todos los roles.
             navigationView.menu.findItem(R.id.nav_notifications)?.let {
                 it.isVisible = true
                 it.isEnabled = true
-            }
-            // Colaboración de tareas: solo alumnos. Los docentes no acceden al módulo.
-            navigationView.menu.findItem(R.id.nav_share_task)?.let {
-                it.isVisible = sessionManager.role != SessionManager.ROLE_DOCENTE
-                it.isEnabled = it.isVisible
             }
         }
     }

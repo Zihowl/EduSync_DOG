@@ -725,6 +725,10 @@ class DogRepository(
         withContext(Dispatchers.IO) { sharedTaskDao.updateStatus(sharedTaskId, status) }
     }
 
+    suspend fun deleteSharedTask(sharedTaskId: String) {
+        withContext(Dispatchers.IO) { sharedTaskDao.deleteById(sharedTaskId) }
+    }
+
     /** Lee la caché local de participantes (para `NudgeParticipantsBottomSheet` offline). */
     suspend fun sharedTaskParticipantsCache(sharedTaskId: String): List<SharedTaskParticipantCache> {
         return withContext(Dispatchers.IO) {

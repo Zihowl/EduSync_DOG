@@ -1,12 +1,7 @@
-package dev.zihowl.dog.ui.sharedtasks
+package dev.zihowl.dog.ui.notifications
 
-import android.os.Bundle
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,99 +26,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.Fragment
-import androidx.lifecycle.ViewModelProvider
 import dev.zihowl.dog.R
 import dev.zihowl.dog.data.model.SharedTaskInbox
 import dev.zihowl.dog.data.model.Task
 import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.data.remote.displayIdentity
+import dev.zihowl.dog.ui.sharedtasks.SharedTasksViewModel
 import java.util.Date
 
-/**
- * Pantalla de colaboración (RQF-APP-45/46/47). Vista previa descifrada,
- * estado "completada" en outbox y archivar tras la respuesta.
- */
-class SharedTasksFragment : Fragment() {
-
-    private val inboxHolder = mutableStateOf<List<SharedTaskInbox>>(emptyList())
-    private val outboxHolder = mutableStateOf<List<CollaborationClient.OutboxItem>>(emptyList())
-    private val previewsHolder = mutableStateOf<Map<String, SharedTasksViewModel.TaskPreview>>(emptyMap())
-    private val loadingHolder = mutableStateOf(false)
-
-    private lateinit var viewModel: SharedTasksViewModel
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        viewModel = ViewModelProvider(this)[SharedTasksViewModel::class.java]
-
-        viewModel.inbox.observe(viewLifecycleOwner) { inboxHolder.value = it ?: emptyList() }
-        viewModel.outbox.observe(viewLifecycleOwner) { outboxHolder.value = it ?: emptyList() }
-        viewModel.previews.observe(viewLifecycleOwner) { previewsHolder.value = it ?: emptyMap() }
-        viewModel.loading.observe(viewLifecycleOwner) { loadingHolder.value = it ?: false }
-        viewModel.message.observe(viewLifecycleOwner) { msg ->
-            if (!msg.isNullOrBlank()) {
-                Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
-                viewModel.consumeMessage()
-            }
-        }
-        viewModel.refresh()
-
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                val isDark = (resources.configuration.uiMode and
-                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                MaterialTheme(
-                    colorScheme = if (isDark) darkColorScheme() else lightColorScheme()
-                ) {
-                    SharedTasksScreen(
-                        inbox = inboxHolder.value,
-                        outbox = outboxHolder.value,
-                        previews = previewsHolder.value,
-                        loading = loadingHolder.value,
-                        onRespond = viewModel::respond,
-                        onRemind = viewModel::sendReminder,
-                        onArchive = viewModel::archive,
-                        onRefresh = viewModel::refresh
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
-private fun SharedTasksScreen(
+internal fun SharedTasksScreen(
     inbox: List<SharedTaskInbox>,
     outbox: List<CollaborationClient.OutboxItem>,
     previews: Map<String, SharedTasksViewModel.TaskPreview>,
     loading: Boolean,
     onRespond: (SharedTaskInbox, Boolean) -> Unit,
     onRemind: (String, CollaborationClient.RecipientStatus) -> Unit,
-    onArchive: (String) -> Unit,
+    onDismiss: (String) -> Unit,
     onRefresh: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -160,7 +92,7 @@ private fun SharedTasksScreen(
                     item = inbox[i],
                     preview = previews[inbox[i].sharedTaskId],
                     onRespond = onRespond,
-                    onArchive = onArchive
+                    onDismiss = onDismiss
                 )
             }
 
@@ -169,7 +101,7 @@ private fun SharedTasksScreen(
             if (outbox.isEmpty()) {
                 item { EmptyHint("No has compartido tareas.") }
             }
-            items(outbox.size) { i -> OutboxCard(outbox[i], onRemind, onArchive) }
+            items(outbox.size) { i -> OutboxCard(outbox[i], onRemind, onDismiss) }
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
@@ -200,9 +132,11 @@ private fun InboxCard(
     item: SharedTaskInbox,
     preview: SharedTasksViewModel.TaskPreview?,
     onRespond: (SharedTaskInbox, Boolean) -> Unit,
-    onArchive: (String) -> Unit
+    onDismiss: (String) -> Unit
 ) {
-    var expanded by rememberSaveable(item.sharedTaskId) { mutableStateOf(item.status == SharedTaskInbox.STATUS_PENDING) }
+    var expanded by rememberSaveable(item.sharedTaskId) {
+        mutableStateOf(item.status == SharedTaskInbox.STATUS_PENDING)
+    }
     val title = preview?.title?.takeIf { it.isNotBlank() }
         ?: item.titlePreview.ifBlank { "Tarea compartida" }
     val identity = displayIdentity(item.ownerFullName, item.ownerUsername)
@@ -291,7 +225,7 @@ private fun InboxCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    TextButton(onClick = { onArchive(item.sharedTaskId) }) { Text("Archivar") }
+                    TextButton(onClick = { onDismiss(item.sharedTaskId) }) { Text("Descartar") }
                 }
                 else -> Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -303,7 +237,7 @@ private fun InboxCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.error
                     )
-                    TextButton(onClick = { onArchive(item.sharedTaskId) }) { Text("Archivar") }
+                    TextButton(onClick = { onDismiss(item.sharedTaskId) }) { Text("Descartar") }
                 }
             }
         }
@@ -314,7 +248,7 @@ private fun InboxCard(
 private fun OutboxCard(
     item: CollaborationClient.OutboxItem,
     onRemind: (String, CollaborationClient.RecipientStatus) -> Unit,
-    onArchive: (String) -> Unit
+    onDismiss: (String) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -333,7 +267,7 @@ private fun OutboxCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { onArchive(item.sharedTaskId) }) { Text("Archivar") }
+                TextButton(onClick = { onDismiss(item.sharedTaskId) }) { Text("Descartar") }
             }
             Spacer(Modifier.height(6.dp))
             item.recipients.forEach { recipient ->
