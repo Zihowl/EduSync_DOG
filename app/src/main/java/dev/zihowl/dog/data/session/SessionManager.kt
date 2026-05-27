@@ -228,6 +228,17 @@ class SessionManager(context: Context) {
         prefs.edit().putBoolean("schedule_synced_once_$owner", true).apply()
     }
 
+    /**
+     * Borra la flag para que el siguiente sync se trate como bootstrap. Debe
+     * llamarse cuando se eliminan los `official_blocks` del owner (logout,
+     * invalidación de sesión); de lo contrario el syncer compara contra un
+     * `before` vacío con flag puesta y emite "Materia añadida" para cada
+     * materia del servidor.
+     */
+    fun clearScheduleSyncedFor(owner: String) {
+        prefs.edit().remove("schedule_synced_once_$owner").apply()
+    }
+
     fun getDbPassphrase(): ByteArray {
         var passphrase = prefs.getString(KEY_DB_PASSPHRASE, null)
         if (passphrase == null) {

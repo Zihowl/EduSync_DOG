@@ -159,6 +159,22 @@ class OfficialScheduleSyncer(
             "ScheduleSyncer",
             "syncForStudent: groupIds=$groupIds rawSlots=${slots.size} combined=${combined.size} notify=$notify"
         )
+        // Huella por slot para diagnosticar discrepancias con el admin: si el
+        // admin marca un bloque como "Borrador" pero aquí sigue listado,
+        // significa que el filtro is_published=true del servidor no lo está
+        // excluyendo (o que la mutación SetSchedulesPublished no se aplicó).
+        slots.forEachIndexed { i, s ->
+            android.util.Log.i(
+                "ScheduleSyncer",
+                "raw[$i] g=${s.groupId} d=${s.dayOfWeek} ${s.startTime.take(5)}-${s.endTime.take(5)} subj=${s.subjectName} sub=${s.subgroup ?: "-"} room=${s.classroomName ?: "-"}"
+            )
+        }
+        combined.forEachIndexed { i, s ->
+            android.util.Log.i(
+                "ScheduleSyncer",
+                "combined[$i] g=${s.groupId} d=${s.dayOfWeek} ${s.startTime.take(5)}-${s.endTime.take(5)} subj=${s.subjectName}"
+            )
+        }
         return applyAndNotify(combined, config.discarded, notify)
     }
 

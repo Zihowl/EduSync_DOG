@@ -480,6 +480,7 @@ class MainActivity : AppCompatActivity(),
     private fun finalizeSessionInvalid(owner: String) {
         lifecycleScope.launch {
             repository.clearOfficialSubjects(owner)
+            sessionManager.clearScheduleSyncedFor(owner)
             sessionManager.isLoggedIn = false
             sessionManager.accessToken = null
             sessionManager.tokenExpiresAt = 0L
@@ -1370,6 +1371,12 @@ class MainActivity : AppCompatActivity(),
             unregisterFcmTokenForLogout()
 
             repository.deleteByOwner(owner)
+            // Como `deleteByOwner` borra `official_blocks`, hay que limpiar la
+            // flag de bootstrap del syncer: si no, al volver a iniciar sesión
+            // con la misma cuenta el snapshot previo sería vacío con la flag
+            // puesta y todas las materias del servidor se anunciarían como
+            // "Materia añadida".
+            sessionManager.clearScheduleSyncedFor(owner)
             // Limpia la sesión conservando el servidor configurado.
             sessionManager.isLoggedIn = false
             sessionManager.accessToken = null
