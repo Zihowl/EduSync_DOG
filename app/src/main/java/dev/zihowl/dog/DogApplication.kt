@@ -1,6 +1,7 @@
 package dev.zihowl.dog
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -36,6 +37,7 @@ class DogApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        observeProcessLifecycleForCleanShutdown()
         applicationScope.launch(Dispatchers.IO) {
             val sessionManager = SessionManager(this@DogApplication)
             if (sessionManager.role.isBlank()) {
@@ -43,12 +45,42 @@ class DogApplication : Application() {
             }
 
             val passphrase = sessionManager.getDbPassphrase()
-            val verifyResult = AppDatabase.verifyOrQuarantine(this@DogApplication, passphrase)
-            if (verifyResult is AppDatabase.Companion.VerifyResult.Corrupted) {
-                sessionManager.lastCorruptionAt = System.currentTimeMillis()
-                sessionManager.lastQuarantinedDbPath = verifyResult.quarantinedPath
+            // Verificación pesada (`PRAGMA cipher_integrity_check`) sólo cuando
+            // hay sospecha: primer arranque, cierre anómalo previo, o pasó más
+            // de una semana desde la última. En arranques tibios normales se
+            // omite y la apertura cae directo a Room — si SQLCipher detecta
+            // corrupción al abrir, lanzamos `verifyOrQuarantine` como fallback.
+            val now = System.currentTimeMillis()
+            val weekMs = 7L * 24 * 60 * 60 * 1000
+            val shouldVerify = !sessionManager.cleanShutdown ||
+                sessionManager.lastIntegrityCheckAt == 0L ||
+                (now - sessionManager.lastIntegrityCheckAt) > weekMs
+            if (shouldVerify) {
+                val verifyResult = AppDatabase.verifyOrQuarantine(this@DogApplication, passphrase)
+                if (verifyResult is AppDatabase.Companion.VerifyResult.Corrupted) {
+                    sessionManager.lastCorruptionAt = System.currentTimeMillis()
+                    sessionManager.lastQuarantinedDbPath = verifyResult.quarantinedPath
+                }
+                sessionManager.lastIntegrityCheckAt = now
             }
-            val db = AppDatabase.getInstance(this@DogApplication, passphrase)
+            // Marca el proceso como "en uso"; ON_STOP volverá a poner true.
+            sessionManager.cleanShutdown = false
+            val db = try {
+                AppDatabase.getInstance(this@DogApplication, passphrase).also {
+                    // Precalienta el keying de la conexión escritora para que el
+                    // primer query desde MainActivity no pague el costo en serie.
+                    it.openHelper.writableDatabase.query("SELECT 1").use { _ -> }
+                }
+            } catch (e: Exception) {
+                Log.e("DogApplication", "Apertura inicial falló, ejecutando verifyOrQuarantine", e)
+                val verifyResult = AppDatabase.verifyOrQuarantine(this@DogApplication, passphrase)
+                if (verifyResult is AppDatabase.Companion.VerifyResult.Corrupted) {
+                    sessionManager.lastCorruptionAt = System.currentTimeMillis()
+                    sessionManager.lastQuarantinedDbPath = verifyResult.quarantinedPath
+                }
+                sessionManager.lastIntegrityCheckAt = System.currentTimeMillis()
+                AppDatabase.getInstance(this@DogApplication, passphrase)
+            }
             val repo = DogRepository(
                 db.subjectDao(),
                 db.taskDao(),
@@ -71,6 +103,26 @@ class DogApplication : Application() {
             setUpAutoBackup(sessionManager)
             setUpScheduleBackgroundSync(sessionManager)
         }
+    }
+
+    /**
+     * Observa ON_STOP del proceso para marcar [SessionManager.cleanShutdown].
+     * Si el próximo arranque encuentra el flag en `false`, significa que el
+     * sistema mató el proceso (kill, crash, batería) y conviene ejecutar el
+     * `cipher_integrity_check` aunque no haya pasado la ventana de 7 días.
+     */
+    private fun observeProcessLifecycleForCleanShutdown() {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(
+            LifecycleEventObserver { _: LifecycleOwner, event: Lifecycle.Event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    // EncryptedSharedPreferences es rápido pero sigue siendo IO;
+                    // ON_STOP corre en main, lo escribimos en background.
+                    applicationScope.launch(Dispatchers.IO) {
+                        SessionManager(this@DogApplication).cleanShutdown = true
+                    }
+                }
+            }
+        )
     }
 
     /**

@@ -301,23 +301,31 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Context, passphrase: ByteArray): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                System.loadLibrary("sqlcipher")
-                val factory = SupportOpenHelperFactory(passphrase)
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "dog_database.db"
-                )
-                    .openHelperFactory(factory)
-                    .addMigrations(
-                        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                        MIGRATION_15_16, MIGRATION_16_17
+                INSTANCE ?: run {
+                    System.loadLibrary("sqlcipher")
+                    val factory = SupportOpenHelperFactory(passphrase)
+                    // TRUNCATE mode forces Room to use a single physical connection.
+                    // SQLCipher keys each physical connection once (~400 ms); with WAL
+                    // mode Room opens multiple reader connections causing "Long monitor
+                    // contention" at startup. A single connection serializes access at
+                    // the SQLite layer — acceptable for a small local DB.
+                    val instance = Room.databaseBuilder(
+                        context.applicationContext,
+                        AppDatabase::class.java,
+                        "dog_database.db"
                     )
-                    .fallbackToDestructiveMigration()
-                    .build()
-                INSTANCE = instance
-                instance
+                        .openHelperFactory(factory)
+                        .setJournalMode(JournalMode.TRUNCATE)
+                        .addMigrations(
+                            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+                            MIGRATION_15_16, MIGRATION_16_17
+                        )
+                        .fallbackToDestructiveMigration()
+                        .build()
+                    INSTANCE = instance
+                    instance
+                }
             }
         }
     }

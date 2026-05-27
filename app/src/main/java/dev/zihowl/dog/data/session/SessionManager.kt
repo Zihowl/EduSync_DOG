@@ -35,6 +35,8 @@ class SessionManager(context: Context) {
         private const val KEY_LAST_BACKUP_AT = "last_backup_at"
         private const val KEY_LAST_CORRUPTION_AT = "last_corruption_at"
         private const val KEY_LAST_QUARANTINED_DB_PATH = "last_quarantined_db_path"
+        private const val KEY_CLEAN_SHUTDOWN = "clean_shutdown"
+        private const val KEY_LAST_INTEGRITY_CHECK_AT = "last_integrity_check_at"
         private const val KEY_PENDING_FCM_TOKEN = "pending_fcm_token"
         private const val KEY_REGISTERED_FCM_TOKEN = "registered_fcm_token"
         private const val KEY_LAST_NOTIF_EVENT_AT = "last_notif_event_at"
@@ -195,6 +197,20 @@ class SessionManager(context: Context) {
     var lastQuarantinedDbPath: String?
         get() = prefs.getString(KEY_LAST_QUARANTINED_DB_PATH, null)
         set(value) = prefs.edit().putString(KEY_LAST_QUARANTINED_DB_PATH, value).apply()
+
+    /**
+     * `false` mientras el proceso está vivo; se pone en `true` sólo cuando
+     * ProcessLifecycleOwner emite ON_STOP. Si al siguiente arranque el flag
+     * sigue en `false`, hubo un cierre anómalo (kill por el sistema, crash,
+     * batería) y conviene ejecutar `cipher_integrity_check`.
+     */
+    var cleanShutdown: Boolean
+        get() = prefs.getBoolean(KEY_CLEAN_SHUTDOWN, true)
+        set(value) = prefs.edit().putBoolean(KEY_CLEAN_SHUTDOWN, value).apply()
+
+    var lastIntegrityCheckAt: Long
+        get() = prefs.getLong(KEY_LAST_INTEGRITY_CHECK_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_INTEGRITY_CHECK_AT, value).apply()
 
     /** Propietario actual de los datos: la cuenta si hay sesión, o invitado. */
     fun currentOwner(): String = accountKey?.takeIf { it.isNotBlank() } ?: GUEST_KEY

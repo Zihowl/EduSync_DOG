@@ -195,36 +195,67 @@ class MainActivity : AppCompatActivity(),
         val initialTabRequest = intent?.getIntExtra(EXTRA_OPEN_TAB, -1) ?: -1
         intent?.removeExtra(EXTRA_OPEN_TAB)
 
-        setupViewModels()
-        setupToolbarAndDrawer()
-        applyRoleVisibility()
-        publishAcademicProfile()
-        setupSyncStatus()
-        setupNetworkReconnectSync()
-        setupAuthButtons()
-        setupViewPagerAndTabs(resolveLegacyTabIndex(initialTabRequest))
+        lifecycleScope.launch {
+            val repo = (application as dev.zihowl.dog.DogApplication).repository()
+            repository = repo
+            repository.setActiveOwner(sessionManager.currentOwner())
+            
+            val factory = ViewModelFactory(repo)
+            subjectsViewModel = ViewModelProvider(this@MainActivity, factory)[SubjectsViewModel::class.java]
+            tasksViewModel = ViewModelProvider(this@MainActivity, factory)[TasksViewModel::class.java]
+            notesViewModel = ViewModelProvider(this@MainActivity, factory)[NotesViewModel::class.java]
+            scheduleViewModel = ViewModelProvider(this@MainActivity, factory)[ScheduleViewModel::class.java]
 
-        supportFragmentManager.addOnBackStackChangedListener(this)
+            subjectsViewModel.isSelectionMode.observe(this@MainActivity) { updateUiLockState() }
+            tasksViewModel.isSelectionMode.observe(this@MainActivity) { updateUiLockState() }
+            notesViewModel.isSelectionMode.observe(this@MainActivity) { updateUiLockState() }
 
-        startRealtimeRoleSync()
-        syncOfficialSchedule()
-        requestNotificationPermissionIfNeeded()
+            wireDrawerBadges()
 
-        maybeShowDbRecoveryNotice()
+            findViewById<android.widget.ProgressBar>(R.id.loadingProgressBar)?.visibility = View.GONE
+            viewPager.visibility = View.VISIBLE
 
-        if (intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_NOTIFICATIONS)
-            showNotificationsFragment()
+            // syncStatusManager es singleton de proceso; setupAuthButtons lo
+            // referencia para pintar el estado en el header del drawer, así que
+            // hay que asignarlo antes de la fase visible (el resto del wiring
+            // del observer vive en setupSyncStatus, que se difiere).
+            syncStatusManager = (application as dev.zihowl.dog.DogApplication).syncStatusManager
+
+            setupToolbarAndDrawer()
+            applyRoleVisibility()
+            setupAuthButtons()
+            setupViewPagerAndTabs(resolveLegacyTabIndex(initialTabRequest))
+            supportFragmentManager.addOnBackStackChangedListener(this@MainActivity)
+
+            // publishAcademicProfile() lo dispara onResume() inmediatamente
+            // después, no hace falta una llamada aquí — eliminaba la red del
+            // camino crítico de arranque. El resto del trabajo (sync, FCM,
+            // permisos, intents) se difiere a después del primer frame para
+            // que la UI aparezca antes.
+            viewPager.post {
+                lifecycleScope.launch {
+                    setupSyncStatus()
+                    setupNetworkReconnectSync()
+                    startRealtimeRoleSync()
+                    syncOfficialSchedule()
+                    requestNotificationPermissionIfNeeded()
+                    maybeShowDbRecoveryNotice()
+
+                    if (intent?.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false) == true) {
+                        intent?.removeExtra(EXTRA_OPEN_NOTIFICATIONS)
+                        showNotificationsFragment()
+                    }
+                    if (intent?.getBooleanExtra(EXTRA_OPEN_SHARED_TASKS, false) == true) {
+                        intent?.removeExtra(EXTRA_OPEN_SHARED_TASKS)
+                        showNotificationsFragment(
+                            dev.zihowl.dog.ui.notifications.NotificationsFragment.TAB_SHARED_TASKS
+                        )
+                    }
+                    consumeScheduleHighlight(intent)
+                    registerFcmTokenIfPossible()
+                }
+            }
         }
-        if (intent?.getBooleanExtra(EXTRA_OPEN_SHARED_TASKS, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_SHARED_TASKS)
-            showNotificationsFragment(
-                dev.zihowl.dog.ui.notifications.NotificationsFragment.TAB_SHARED_TASKS
-            )
-        }
-        consumeScheduleHighlight(intent)
-
-        registerFcmTokenIfPossible()
     }
 
     /**
@@ -532,7 +563,6 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun setupSyncStatus() {
-        syncStatusManager = (application as dev.zihowl.dog.DogApplication).syncStatusManager
         syncStatusManager.syncStatus.observe(this) { status ->
             if (!sessionManager.isGuestMode) {
                 val headerView = findViewById<NavigationView>(R.id.nav_view).getHeaderView(0)
@@ -569,26 +599,6 @@ class MainActivity : AppCompatActivity(),
     private fun setupNetworkReconnectSync() {
         if (sessionManager.isGuestMode) return
         syncStatusManager.addOnNetworkAvailableListener(onNetworkAvailable)
-    }
-
-    private fun setupViewModels() {
-        val repo = kotlinx.coroutines.runBlocking {
-            (application as dev.zihowl.dog.DogApplication).repository()
-        }
-        repository = repo
-        // Asegura que la UI solo vea los datos de la cuenta/sesión actual.
-        repository.setActiveOwner(sessionManager.currentOwner())
-        val factory = ViewModelFactory(repo)
-        subjectsViewModel = ViewModelProvider(this, factory)[SubjectsViewModel::class.java]
-        tasksViewModel = ViewModelProvider(this, factory)[TasksViewModel::class.java]
-        notesViewModel = ViewModelProvider(this, factory)[NotesViewModel::class.java]
-        scheduleViewModel = ViewModelProvider(this, factory)[ScheduleViewModel::class.java]
-
-        subjectsViewModel.isSelectionMode.observe(this) { updateUiLockState() }
-        tasksViewModel.isSelectionMode.observe(this) { updateUiLockState() }
-        notesViewModel.isSelectionMode.observe(this) { updateUiLockState() }
-
-        wireDrawerBadges()
     }
 
     /**
@@ -847,16 +857,24 @@ class MainActivity : AppCompatActivity(),
             .start()
 
         if (lock) {
-            drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
-            toggle.isDrawerIndicatorEnabled = false
+            if (::drawerLayout.isInitialized) {
+                drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+            }
+            if (::toggle.isInitialized) {
+                toggle.isDrawerIndicatorEnabled = false
+                toggle.setToolbarNavigationClickListener { onBackPressedDispatcher.onBackPressed() }
+            }
             supportActionBar?.setDisplayHomeAsUpEnabled(true)
-            toggle.setToolbarNavigationClickListener { onBackPressedDispatcher.onBackPressed() }
         } else {
-            drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+            if (::drawerLayout.isInitialized) {
+                drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+            }
             supportActionBar?.setDisplayHomeAsUpEnabled(false)
-            toggle.isDrawerIndicatorEnabled = true
-            toggle.setToolbarNavigationClickListener(null)
-            toggle.syncState()
+            if (::toggle.isInitialized) {
+                toggle.isDrawerIndicatorEnabled = true
+                toggle.setToolbarNavigationClickListener(null)
+                toggle.syncState()
+            }
         }
     }
 
