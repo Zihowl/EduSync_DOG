@@ -470,10 +470,17 @@ class DogRepository(
     suspend fun recalculateAllSubjectCounters() {
         withContext(Dispatchers.IO) {
             val subjects = subjectDao.getAllList()
+            if (subjects.isEmpty()) return@withContext
+            val taskCounts = taskDao.countPendingBySubjectName()
+                .associate { it.subjectName to it.count }
+            val noteCounts = noteDao.countBySubjectName()
+                .associate { it.subjectName to it.count }
             subjects.forEach { subject ->
-                val pendingCount = taskDao.getBySubjectName(subject.name).count { it.status == Task.STATUS_PENDING }
-                val notesCount = noteDao.getBySubjectName(subject.name).size
-                subjectDao.update(subject.copy(tasksPending = pendingCount, notesCount = notesCount))
+                val pending = taskCounts[subject.name] ?: 0
+                val notes = noteCounts[subject.name] ?: 0
+                if (subject.tasksPending != pending || subject.notesCount != notes) {
+                    subjectDao.update(subject.copy(tasksPending = pending, notesCount = notes))
+                }
             }
         }
     }

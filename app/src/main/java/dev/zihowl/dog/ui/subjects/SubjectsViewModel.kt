@@ -11,6 +11,8 @@ import dev.zihowl.dog.data.model.Note
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.Task
 import dev.zihowl.dog.data.repository.DogRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SubjectsViewModel(private val repository: DogRepository) : ViewModel() {
@@ -23,13 +25,18 @@ class SubjectsViewModel(private val repository: DogRepository) : ViewModel() {
     private val _selectedSubjects = MutableLiveData<Set<Subject>>(emptySet())
     val selectedSubjects: LiveData<Set<Subject>> = _selectedSubjects
 
-    private val tasksObserver = Observer<List<Task>> {
-        viewModelScope.launch { repository.recalculateAllSubjectCounters() }
+    private var recalcJob: Job? = null
+
+    private fun scheduleRecalculate() {
+        recalcJob?.cancel()
+        recalcJob = viewModelScope.launch {
+            delay(50)
+            repository.recalculateAllSubjectCounters()
+        }
     }
 
-    private val notesObserver = Observer<List<Note>> {
-        viewModelScope.launch { repository.recalculateAllSubjectCounters() }
-    }
+    private val tasksObserver = Observer<List<Task>> { scheduleRecalculate() }
+    private val notesObserver = Observer<List<Note>> { scheduleRecalculate() }
 
     init {
         repository.allTasks.observeForever(tasksObserver)

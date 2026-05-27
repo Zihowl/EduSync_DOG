@@ -56,4 +56,7 @@ interface TaskDao {
 
     @Delete
     fun deleteAll(tasks: List<Task>): Int
+
+    @Query("SELECT subjectName, COUNT(*) as count FROM tasks WHERE deletedAt IS NULL AND status = 'PENDING' GROUP BY subjectName")
+    fun countPendingBySubjectName(): List<SubjectCount>
 }

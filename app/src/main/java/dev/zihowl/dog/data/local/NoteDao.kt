@@ -56,4 +56,7 @@ interface NoteDao {
 
     @Delete
     fun deleteAll(notes: List<Note>): Int
+
+    @Query("SELECT subjectName, COUNT(*) as count FROM notes WHERE deletedAt IS NULL GROUP BY subjectName")
+    fun countBySubjectName(): List<SubjectCount>
 }

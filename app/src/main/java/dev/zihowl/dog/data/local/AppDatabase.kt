@@ -20,7 +20,7 @@ import android.util.Log
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class, SharedTaskParticipantCache::class], version = 17, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class, SharedTaskParticipantCache::class], version = 18, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -224,6 +224,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v18: índices en columnas frecuentemente filtradas (owner, deletedAt, subjectName)
+         * para evitar full table scans. Sin estos índices, `recalculateAllSubjectCounters()`
+         * hace O(N) full scans seriales sobre la única conexión TRUNCATE, bloqueando el render
+         * de datos al arrancar.
+         */
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_subjects_owner ON subjects(owner)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_subjects_deletedAt ON subjects(deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_owner ON tasks(owner)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_subjectName ON tasks(subjectName)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_deletedAt ON tasks(deletedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_owner ON notes(owner)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_subjectName ON notes(subjectName)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_deletedAt ON notes(deletedAt)")
+            }
+        }
+
         private const val DB_NAME = "dog_database.db"
         private const val TAG = "AppDatabase"
 
@@ -319,7 +338,7 @@ abstract class AppDatabase : RoomDatabase() {
                         .addMigrations(
                             MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                            MIGRATION_15_16, MIGRATION_16_17
+                            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
                         )
                         .fallbackToDestructiveMigration()
                         .build()

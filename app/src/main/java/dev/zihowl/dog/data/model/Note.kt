@@ -5,7 +5,12 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.io.Serializable
 
-@Entity(tableName = "notes", indices = [Index(value = ["uuid"])])
+@Entity(tableName = "notes", indices = [
+    Index(value = ["uuid"]),
+    Index(value = ["owner"]),
+    Index(value = ["subjectName"]),
+    Index(value = ["deletedAt"])
+])
 data class Note(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,

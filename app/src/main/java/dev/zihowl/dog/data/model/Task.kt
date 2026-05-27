@@ -6,7 +6,12 @@ import androidx.room.PrimaryKey
 import java.io.Serializable
 import java.util.Date
 
-@Entity(tableName = "tasks", indices = [Index(value = ["uuid"])])
+@Entity(tableName = "tasks", indices = [
+    Index(value = ["uuid"]),
+    Index(value = ["owner"]),
+    Index(value = ["subjectName"]),
+    Index(value = ["deletedAt"])
+])
 data class Task(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
