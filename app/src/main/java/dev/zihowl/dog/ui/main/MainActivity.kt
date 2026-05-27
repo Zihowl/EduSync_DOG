@@ -85,6 +85,25 @@ class MainActivity : AppCompatActivity(),
      * back-stack con detalles). Los fragmentos pueden registrar sus propios
      * callbacks (modo selección) y tomarán prioridad por su orden de registro.
      */
+    private var lastBackPressMillis: Long = 0L
+    private val EXIT_CONFIRM_WINDOW_MS = 2000L
+
+    private val exitConfirmCallback = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressMillis < EXIT_CONFIRM_WINDOW_MS) {
+                finish()
+                return
+            }
+            lastBackPressMillis = now
+            com.google.android.material.snackbar.Snackbar.make(
+                contentMainView,
+                R.string.exit_confirm_snackbar,
+                com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     private val mainBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             when {
@@ -130,6 +149,7 @@ class MainActivity : AppCompatActivity(),
 
         applySystemBarInsets()
 
+        onBackPressedDispatcher.addCallback(this, exitConfirmCallback)
         onBackPressedDispatcher.addCallback(this, mainBackCallback)
         drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
             override fun onDrawerOpened(drawerView: View) { updateMainBackCallback() }
