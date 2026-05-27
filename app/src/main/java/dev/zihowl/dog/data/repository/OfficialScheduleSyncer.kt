@@ -135,46 +135,11 @@ class OfficialScheduleSyncer(
             CatalogClient.ScheduleResult.Unauthorized -> return Result.SessionInvalid
         }
 
-        // Defensa contra respuesta cruda vacía: si el servidor no devolvió
-        // ningún slot para los groupIds solicitados pero localmente sí hay
-        // snapshot, asume error transitorio y no toques la BD (evita "Materia
-        // eliminada" en masa). Importante: no se aplica cuando la respuesta
-        // tiene slots pero el combinado queda vacío por filtros del usuario
-        // (descartes/grupo distinto); en ese caso la lista vacía es legítima
-        // y la BD debe vaciarse.
-        if (slots.isEmpty()) {
-            val owner = session.currentOwner()
-            val localHasData = repository.getOfficialBlocks(owner).isNotEmpty()
-            if (localHasData) {
-                android.util.Log.w(
-                    "ScheduleSyncer",
-                    "syncForStudent: respuesta cruda vacía con snapshot local; se omite"
-                )
-                return Result.Error("Respuesta vacía: se omite para evitar borrado")
-            }
-        }
+        // Nota: si el servidor responde Success con lista vacía la tratamos
+        // como autoritativa (caso legítimo: el admin ocultó todos los bloques).
+        // Los errores de red ya retornan Result.Error arriba sin tocar la BD.
 
         val combined = combineStudentSlots(slots, groupId, subgroupId, config)
-        android.util.Log.i(
-            "ScheduleSyncer",
-            "syncForStudent: groupIds=$groupIds rawSlots=${slots.size} combined=${combined.size} notify=$notify"
-        )
-        // Huella por slot para diagnosticar discrepancias con el admin: si el
-        // admin marca un bloque como "Borrador" pero aquí sigue listado,
-        // significa que el filtro is_published=true del servidor no lo está
-        // excluyendo (o que la mutación SetSchedulesPublished no se aplicó).
-        slots.forEachIndexed { i, s ->
-            android.util.Log.i(
-                "ScheduleSyncer",
-                "raw[$i] g=${s.groupId} d=${s.dayOfWeek} ${s.startTime.take(5)}-${s.endTime.take(5)} subj=${s.subjectName} sub=${s.subgroup ?: "-"} room=${s.classroomName ?: "-"}"
-            )
-        }
-        combined.forEachIndexed { i, s ->
-            android.util.Log.i(
-                "ScheduleSyncer",
-                "combined[$i] g=${s.groupId} d=${s.dayOfWeek} ${s.startTime.take(5)}-${s.endTime.take(5)} subj=${s.subjectName}"
-            )
-        }
         return applyAndNotify(combined, config.discarded, notify)
     }
 
