@@ -148,7 +148,7 @@ class MainActivity : AppCompatActivity(),
                     if (supportFragmentManager.backStackEntryCount > 0) {
                         supportFragmentManager.popBackStack()
                     } else {
-                        hidePerformanceFragment()
+                        returnToHome()
                     }
                 }
                 supportFragmentManager.backStackEntryCount > 0 -> {
@@ -706,6 +706,7 @@ class MainActivity : AppCompatActivity(),
         drawerLayout.addDrawerListener(toggle)
         toggle.syncState()
         navigationView.setNavigationItemSelectedListener(this)
+        navigationView.setCheckedItem(R.id.nav_home)
     }
 
     private fun setupViewPagerAndTabs(initialTab: Int = 0) {
@@ -915,6 +916,10 @@ class MainActivity : AppCompatActivity(),
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
         drawerLayout.closeDrawer(GravityCompat.START)
         when (item.itemId) {
+            R.id.nav_home -> {
+                returnToHome()
+                return true
+            }
             R.id.nav_performance -> {
                 showPerformanceFragment()
                 return true
@@ -1102,11 +1107,14 @@ class MainActivity : AppCompatActivity(),
         }
     }
 
-    private fun hidePerformanceFragment() {
+    private fun returnToHome() {
         contentMainView.visibility = View.VISIBLE
         tabLayout.visibility = View.VISIBLE
         fragmentContainer.visibility = View.GONE
         currentContainerFragmentClass = null
+        
+        findViewById<NavigationView>(R.id.nav_view).setCheckedItem(R.id.nav_home)
+        
         invalidateOptionsMenu()
         updateMainBackCallback()
         updateTitleBasedOnPage(viewPager.currentItem)
