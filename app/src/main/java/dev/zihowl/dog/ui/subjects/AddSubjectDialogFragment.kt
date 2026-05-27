@@ -58,6 +58,14 @@ class AddSubjectDialogFragment : DialogFragment() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // En Pixel 10 emulator el dim del window a veces no se libera al cerrar
+        // el diálogo, dejando un tinte gris pegado al fragment. Lo eliminamos
+        // explícitamente — el diálogo Material ya destaca por elevación.
+        dialog?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    }
+
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val builder = MaterialAlertDialogBuilder(requireActivity())
         val inflater = requireActivity().layoutInflater
