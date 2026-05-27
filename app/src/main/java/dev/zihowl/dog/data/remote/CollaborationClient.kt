@@ -37,8 +37,26 @@ class CollaborationClient(
         val scope: String,
         val titlePreview: String,
         val status: String,
+        val ownerUserId: String,
         val ownerUsername: String,
         val ownerFullName: String
+    )
+
+    /**
+     * Participante de una tarea compartida con el que el usuario actual puede
+     * intercambiar toques: incluye al dueño y a los destinatarios `ACCEPTED`,
+     * excluyendo al propio solicitante.
+     */
+    data class Participant(
+        val userId: String,
+        val username: String,
+        val fullName: String,
+        /** "OWNER" o "RECIPIENT". */
+        val role: String,
+        /** "OWNER" para el dueño, "ACCEPTED" para destinatarios. */
+        val status: String,
+        val completed: Boolean,
+        val remindersSent24h: Int
     )
 
     data class RecipientStatus(
@@ -287,7 +305,7 @@ class CollaborationClient(
             query {
               SharedTaskInbox {
                 sharedTaskId ciphertext encKey scope titlePreview status
-                ownerUsername ownerFullName
+                ownerUserId ownerUsername ownerFullName
               }
             }
         """.trimIndent()
@@ -305,6 +323,7 @@ class CollaborationClient(
                             scope = it.optString("scope"),
                             titlePreview = it.optString("titlePreview"),
                             status = it.optString("status"),
+                            ownerUserId = it.optString("ownerUserId"),
                             ownerUsername = it.optString("ownerUsername"),
                             ownerFullName = it.optString("ownerFullName")
                         )
@@ -312,6 +331,50 @@ class CollaborationClient(
                 }
             },
             onFailure = { emptyList() }
+        )
+    }
+
+    /**
+     * Lista los participantes de una tarea compartida con los que puedo
+     * intercambiar toques (dueño + destinatarios ACCEPTED, sin incluirme).
+     * Devuelve `null` cuando el servidor responde con un error (típicamente
+     * "No participas en esta tarea") para que el llamador pueda diferenciar
+     * "no hay nadie" (lista vacía válida) de un fallo.
+     */
+    suspend fun sharedTaskParticipants(
+        baseUrl: String,
+        accessToken: String,
+        sharedTaskId: String
+    ): List<Participant>? {
+        val query = """
+            query(${'$'}id: String!) {
+              SharedTaskParticipants(sharedTaskId: ${'$'}id) {
+                userId username fullName role status completed remindersSent24h
+              }
+            }
+        """.trimIndent()
+        val variables = JSONObject().put("id", sharedTaskId)
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { resp ->
+                if (resp.firstErrorMessage() != null) return@fold null
+                val arr = resp.data?.optJSONArray("SharedTaskParticipants") ?: JSONArray()
+                (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let {
+                        Participant(
+                            userId = it.optString("userId"),
+                            username = it.optString("username"),
+                            fullName = it.optString("fullName"),
+                            role = it.optString("role"),
+                            status = it.optString("status"),
+                            completed = it.optBoolean("completed", false),
+                            remindersSent24h = it.optInt("remindersSent24h", 0)
+                        )
+                    }
+                }
+            },
+            onFailure = { null }
         )
     }
 

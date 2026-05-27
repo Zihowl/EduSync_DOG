@@ -57,6 +57,7 @@ class DogApplication : Application() {
                 db.syncQueueDao(),
                 db.notificationDao(),
                 db.sharedTaskDao(),
+                db.sharedTaskParticipantDao(),
                 db.officialBlockDao(),
                 syncKeyProvider = { sessionManager.getSyncAesKey() },
                 initialOwner = sessionManager.currentOwner()

@@ -76,6 +76,7 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                         titlePreview = item.titlePreview,
                         scope = item.scope,
                         status = item.status,
+                        ownerUserId = item.ownerUserId,
                         ownerUsername = item.ownerUsername,
                         ownerFullName = item.ownerFullName,
                         ciphertext = item.ciphertext,

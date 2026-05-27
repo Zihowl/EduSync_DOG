@@ -23,6 +23,8 @@ data class SharedTaskInbox(
     val scope: String = "SELECTED",
     /** PENDING | ACCEPTED | REJECTED. */
     val status: String = STATUS_PENDING,
+    /** UUID del dueño (necesario para enviar toques receptor→dueño). */
+    val ownerUserId: String = "",
     val ownerUsername: String = "",
     val ownerFullName: String = "",
     val ciphertext: String = "",

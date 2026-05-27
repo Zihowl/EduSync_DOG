@@ -12,6 +12,7 @@ import dev.zihowl.dog.data.model.Note
 import dev.zihowl.dog.data.model.Notification
 import dev.zihowl.dog.data.model.OfficialBlock
 import dev.zihowl.dog.data.model.SharedTaskInbox
+import dev.zihowl.dog.data.model.SharedTaskParticipantCache
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.SyncQueueItem
 import dev.zihowl.dog.data.model.Task
@@ -19,7 +20,7 @@ import android.util.Log
 import net.sqlcipher.database.SQLiteDatabase
 import net.sqlcipher.database.SupportFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class], version = 16, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class, SharedTaskParticipantCache::class], version = 17, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -29,6 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncQueueDao(): SyncQueueDao
     abstract fun notificationDao(): NotificationDao
     abstract fun sharedTaskDao(): SharedTaskDao
+    abstract fun sharedTaskParticipantDao(): SharedTaskParticipantDao
     abstract fun officialBlockDao(): OfficialBlockDao
 
     companion object {
@@ -191,6 +193,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v17: `ownerUserId` en `shared_task_inbox` y caché local de
+         * participantes (`shared_task_participants`) para mostrar a quién
+         * tocar offline. El UUID del dueño se mantenía sólo en el servidor;
+         * sin él, el cliente enviaba un `username` y el backend respondía
+         * "Compañero inválido". Las filas existentes quedan con `ownerUserId`
+         * vacío hasta el siguiente sync del inbox.
+         */
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE shared_task_inbox ADD COLUMN ownerUserId TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS shared_task_participants (" +
+                        "sharedTaskId TEXT NOT NULL, " +
+                        "userId TEXT NOT NULL, " +
+                        "username TEXT NOT NULL, " +
+                        "fullName TEXT NOT NULL, " +
+                        "role TEXT NOT NULL, " +
+                        "status TEXT NOT NULL, " +
+                        "completed INTEGER NOT NULL, " +
+                        "remindersSent24h INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL, " +
+                        "PRIMARY KEY(sharedTaskId, userId))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_shared_task_participants_sharedTaskId " +
+                        "ON shared_task_participants(sharedTaskId)"
+                )
+            }
+        }
+
         private const val DB_NAME = "dog_database.db"
         private const val TAG = "AppDatabase"
 
@@ -279,7 +312,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(
                         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                        MIGRATION_15_16
+                        MIGRATION_15_16, MIGRATION_16_17
                     )
                     .fallbackToDestructiveMigration()
                     .build()

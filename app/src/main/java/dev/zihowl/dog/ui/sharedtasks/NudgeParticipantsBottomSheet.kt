@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import dev.zihowl.dog.R
+import dev.zihowl.dog.data.model.SharedTaskParticipantCache
 import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.data.remote.displayIdentity
 import dev.zihowl.dog.data.session.SessionManager
@@ -52,16 +53,14 @@ import kotlinx.coroutines.withContext
 import android.widget.Toast
 
 /**
- * Hoja inferior para enviar toques (recordatorios) a los participantes de una
- * tarea compartida desde la lista de tareas. Funciona en dos modos:
+ * Hoja inferior para enviar toques (recordatorios) entre los participantes de
+ * una tarea compartida. Sin importar si el usuario es dueño o destinatario,
+ * carga la lista desde `CollaborationClient.sharedTaskParticipants()` (dueño +
+ * destinatarios ACCEPTED, excluyéndome). Cachea el resultado en
+ * `shared_task_participants` para que la hoja funcione offline.
  *
- * - Como **dueño** (la tarea fue compartida por mí): se cargan los
- *   destinatarios desde `CollaborationClient.outbox()` filtrando por
- *   `sharedTaskId`, con su estado por compañero.
- * - Como **destinatario** (acepté una tarea compartida): no tenemos en el
- *   cliente la lista de co-receptores, así que mostramos al dueño leyendo la
- *   tabla local `SharedTaskInbox`. Se intenta `SendTaskReminder`; si el
- *   servidor no permite recordatorio inverso, el error se muestra inline.
+ * El argumento `isOwner` se conserva por compatibilidad pero ya no altera la
+ * lógica de carga.
  */
 class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
 
@@ -69,6 +68,8 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
         val userId: String,
         val username: String,
         val fullName: String,
+        /** "OWNER" o "RECIPIENT". */
+        val role: String,
         val status: String,
         val completed: Boolean,
         val remindersSent24h: Int
@@ -119,51 +120,58 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
         suspend fun reload() {
             val baseUrl = session.serverBaseUrl
             val token = session.accessToken
-            if (session.isGuestMode || baseUrl.isNullOrBlank() || token.isNullOrBlank()) {
-                error = context.getString(R.string.nudge_no_session)
-                loading = false
-                return
-            }
+            val app = context.applicationContext as dev.zihowl.dog.DogApplication
             loading = true
             error = null
+
             val loaded = withContext(Dispatchers.IO) {
-                if (isOwner) {
-                    val outbox = client.outbox(baseUrl, token)
-                    outbox.firstOrNull { it.sharedTaskId == sharedTaskId }
-                        ?.recipients
-                        ?.map {
-                            Participant(
+                val repo = app.repository()
+                val remote = if (!session.isGuestMode &&
+                    !baseUrl.isNullOrBlank() && !token.isNullOrBlank()
+                ) {
+                    client.sharedTaskParticipants(baseUrl, token, sharedTaskId)
+                } else null
+
+                if (remote != null) {
+                    // Persistir el snapshot fresco para futuras aperturas offline.
+                    repo.replaceSharedTaskParticipants(
+                        sharedTaskId,
+                        remote.map {
+                            SharedTaskParticipantCache(
+                                sharedTaskId = sharedTaskId,
                                 userId = it.userId,
                                 username = it.username,
                                 fullName = it.fullName,
+                                role = it.role,
                                 status = it.status,
                                 completed = it.completed,
                                 remindersSent24h = it.remindersSent24h
                             )
                         }
-                        .orEmpty()
-                } else {
-                    // Como receptor sólo conocemos al dueño en la caché local.
-                    // Los toques bidireccionales receptor→dueño dependen de
-                    // que el servidor lo autorice; si no, sendTaskReminder
-                    // devolverá un error que se muestra inline.
-                    val owner = session.currentOwner()
-                    val repo = (context.applicationContext as
-                        dev.zihowl.dog.DogApplication).repository()
-                    val match = repo.sharedTaskInboxSnapshot(owner)
-                        .firstOrNull { it.sharedTaskId == sharedTaskId }
-                    if (match != null) {
-                        listOf(
-                            Participant(
-                                userId = match.ownerUsername,
-                                username = match.ownerUsername,
-                                fullName = match.ownerFullName,
-                                status = "OWNER",
-                                completed = false,
-                                remindersSent24h = 0
-                            )
+                    )
+                    remote.map {
+                        Participant(
+                            userId = it.userId,
+                            username = it.username,
+                            fullName = it.fullName,
+                            role = it.role,
+                            status = it.status,
+                            completed = it.completed,
+                            remindersSent24h = it.remindersSent24h
                         )
-                    } else emptyList()
+                    }
+                } else {
+                    repo.sharedTaskParticipantsCache(sharedTaskId).map {
+                        Participant(
+                            userId = it.userId,
+                            username = it.username,
+                            fullName = it.fullName,
+                            role = it.role,
+                            status = it.status,
+                            completed = it.completed,
+                            remindersSent24h = it.remindersSent24h
+                        )
+                    }
                 }
             }
             participants = loaded
@@ -242,9 +250,7 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
                                                     ?: "No se pudo enviar el toque"
                                         }
                                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                        if (result is CollaborationClient.ReminderResult.Success
-                                            && isOwner
-                                        ) {
+                                        if (result is CollaborationClient.ReminderResult.Success) {
                                             reload()
                                         }
                                     }

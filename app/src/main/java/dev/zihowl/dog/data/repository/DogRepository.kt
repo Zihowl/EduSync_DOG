@@ -8,6 +8,7 @@ import dev.zihowl.dog.data.local.NoteDao
 import dev.zihowl.dog.data.local.NotificationDao
 import dev.zihowl.dog.data.local.OfficialBlockDao
 import dev.zihowl.dog.data.local.SharedTaskDao
+import dev.zihowl.dog.data.local.SharedTaskParticipantDao
 import dev.zihowl.dog.data.local.SubjectDao
 import dev.zihowl.dog.data.local.SyncQueueDao
 import dev.zihowl.dog.data.local.TaskDao
@@ -16,6 +17,7 @@ import dev.zihowl.dog.data.model.Note
 import dev.zihowl.dog.data.model.Notification
 import dev.zihowl.dog.data.model.OfficialBlock
 import dev.zihowl.dog.data.model.SharedTaskInbox
+import dev.zihowl.dog.data.model.SharedTaskParticipantCache
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.SyncQueueItem
 import dev.zihowl.dog.data.model.Task
@@ -35,6 +37,7 @@ class DogRepository(
     private val syncQueueDao: SyncQueueDao,
     private val notificationDao: NotificationDao,
     private val sharedTaskDao: SharedTaskDao,
+    private val sharedTaskParticipantDao: SharedTaskParticipantDao,
     private val officialBlockDao: OfficialBlockDao,
     private val syncKeyProvider: (() -> ByteArray)? = null,
     initialOwner: String = ""
@@ -720,6 +723,23 @@ class DogRepository(
 
     suspend fun updateSharedTaskStatus(sharedTaskId: String, status: String) {
         withContext(Dispatchers.IO) { sharedTaskDao.updateStatus(sharedTaskId, status) }
+    }
+
+    /** Lee la caché local de participantes (para `NudgeParticipantsBottomSheet` offline). */
+    suspend fun sharedTaskParticipantsCache(sharedTaskId: String): List<SharedTaskParticipantCache> {
+        return withContext(Dispatchers.IO) {
+            sharedTaskParticipantDao.getBySharedTaskId(sharedTaskId)
+        }
+    }
+
+    /** Reemplaza atómicamente la caché de participantes de una tarea compartida. */
+    suspend fun replaceSharedTaskParticipants(
+        sharedTaskId: String,
+        items: List<SharedTaskParticipantCache>
+    ) {
+        withContext(Dispatchers.IO) {
+            sharedTaskParticipantDao.replaceForSharedTask(sharedTaskId, items)
+        }
     }
 
     /**
