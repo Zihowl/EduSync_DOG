@@ -253,6 +253,8 @@ class MainActivity : AppCompatActivity(),
                     }
                     consumeScheduleHighlight(intent)
                     registerFcmTokenIfPossible()
+                    refreshNotificationEventsFromServer()
+                    refreshSharedTaskInboxFromServer()
                 }
             }
         }
@@ -294,6 +296,7 @@ class MainActivity : AppCompatActivity(),
      * notificaciones in-app cuando FCM no entregó el push (túnel caído, etc.).
      */
     private fun refreshNotificationEventsFromServer() {
+        if (!::repository.isInitialized) return
         if (sessionManager.isGuestMode) return
         val baseUrl = sessionManager.serverBaseUrl ?: return
         val accessToken = sessionManager.accessToken ?: return
@@ -1159,6 +1162,7 @@ class MainActivity : AppCompatActivity(),
      * en la bandeja incluso si el usuario nunca abre la pestaña de Notificaciones.
      */
     private fun refreshSharedTaskInboxFromServer() {
+        if (!::repository.isInitialized) return
         if (sessionManager.isGuestMode) return
         val baseUrl = sessionManager.serverBaseUrl ?: return
         val token = sessionManager.accessToken ?: return
