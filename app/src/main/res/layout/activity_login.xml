@@ -111,6 +111,7 @@
             app:boxCornerRadiusBottomStart="@dimen/card_corner_small"
             app:boxCornerRadiusBottomEnd="@dimen/card_corner_small"
             app:endIconMode="password_toggle"
+            app:errorIconDrawable="@null"
             android:layout_marginBottom="@dimen/space_lg">
 
             <com.google.android.material.textfield.TextInputEditText
