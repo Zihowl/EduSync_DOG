@@ -1365,6 +1365,10 @@ class MainActivity : AppCompatActivity(),
 
     private fun finalizeLogout(owner: String) {
         lifecycleScope.launch {
+            // Da de baja el token FCM ANTES de borrar el accessToken, para que
+            // este dispositivo no siga recibiendo pushes de la cuenta saliente.
+            unregisterFcmTokenForLogout()
+
             repository.deleteByOwner(owner)
             // Limpia la sesión conservando el servidor configurado.
             sessionManager.isLoggedIn = false
@@ -1378,7 +1382,30 @@ class MainActivity : AppCompatActivity(),
             sessionManager.selectedSubgroupId = -1
             sessionManager.scheduleConfigJson = null
             sessionManager.lastBackupAt = 0L
+            sessionManager.registeredFcmToken = null
+            sessionManager.pendingFcmToken = null
             navigateToServerConnection()
+        }
+    }
+
+    /**
+     * Da de baja en el backend el token FCM actual y fuerza la rotación local,
+     * para que la siguiente sesión (misma u otra cuenta) reciba un token limpio
+     * y se registre como tal. Sin esto, el dispositivo sigue ligado a la cuenta
+     * anterior en `device_tokens` y los pushes siguen llegando.
+     */
+    private suspend fun unregisterFcmTokenForLogout() {
+        val baseUrl = sessionManager.serverBaseUrl
+        val accessToken = sessionManager.accessToken
+        val token = sessionManager.registeredFcmToken ?: sessionManager.pendingFcmToken
+        if (!baseUrl.isNullOrBlank() && !accessToken.isNullOrBlank() && !token.isNullOrBlank()) {
+            runCatching {
+                dev.zihowl.dog.data.remote.CollaborationClient()
+                    .unregisterDeviceToken(baseUrl, accessToken, token)
+            }
+        }
+        runCatching {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken()
         }
     }
 
