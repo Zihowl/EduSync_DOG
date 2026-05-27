@@ -17,8 +17,8 @@ import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.SyncQueueItem
 import dev.zihowl.dog.data.model.Task
 import android.util.Log
-import net.sqlcipher.database.SQLiteDatabase
-import net.sqlcipher.database.SupportFactory
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class, SharedTaskParticipantCache::class], version = 17, exportSchema = false)
 @TypeConverters(Converters::class)
@@ -253,15 +253,15 @@ abstract class AppDatabase : RoomDatabase() {
                 lastVerifyResult = VerifyResult.Fresh
                 return VerifyResult.Fresh
             }
-            SQLiteDatabase.loadLibs(context)
-            val passChars = String(passphrase, Charsets.UTF_8).toCharArray()
+            System.loadLibrary("sqlcipher")
             var db: SQLiteDatabase? = null
             val ok = try {
                 db = SQLiteDatabase.openDatabase(
                     dbFile.absolutePath,
-                    passChars,
+                    passphrase,
                     null,
-                    SQLiteDatabase.OPEN_READONLY
+                    SQLiteDatabase.OPEN_READONLY,
+                    null
                 )
                 db!!.rawQuery("PRAGMA cipher_integrity_check;", null).use { cursor ->
                     var allOk = true
@@ -279,7 +279,6 @@ abstract class AppDatabase : RoomDatabase() {
                 false
             } finally {
                 try { db?.close() } catch (_: Exception) {}
-                passChars.fill(' ')
             }
             if (ok) {
                 lastVerifyResult = VerifyResult.Ok
@@ -302,7 +301,8 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Context, passphrase: ByteArray): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                val factory = SupportFactory(passphrase)
+                System.loadLibrary("sqlcipher")
+                val factory = SupportOpenHelperFactory(passphrase)
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,

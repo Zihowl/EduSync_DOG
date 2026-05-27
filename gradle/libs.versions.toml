@@ -10,7 +10,7 @@ kotlin = "2.2.10"
 ksp = "2.3.2"
 composeBom = "2026.02.01"
 room = "2.6.1"
-sqlcipher = "4.5.4"
+sqlcipher = "4.7.0"
 navigation = "2.7.7"
 fragmentKtx = "1.8.2"
 viewpager2 = "1.1.0"
@@ -50,7 +50,7 @@ androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = 
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 
 # SQLCipher
-sqlcipher = { group = "net.zetetic", name = "android-database-sqlcipher", version.ref = "sqlcipher" }
+sqlcipher = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 
 # Navigation
 androidx-navigation-fragment-ktx = { group = "androidx.navigation", name = "navigation-fragment-ktx", version.ref = "navigation" }

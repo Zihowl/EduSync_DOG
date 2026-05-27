@@ -218,7 +218,7 @@ class SessionManager(context: Context) {
             passphrase = generatePassphrase()
             prefs.edit().putString(KEY_DB_PASSPHRASE, passphrase).apply()
         }
-        return net.sqlcipher.database.SQLiteDatabase.getBytes(passphrase.toCharArray())
+        return passphrase.toByteArray(Charsets.UTF_8)
     }
 
     fun getSyncAesKey(): ByteArray {
