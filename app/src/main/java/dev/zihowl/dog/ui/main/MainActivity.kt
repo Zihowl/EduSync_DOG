@@ -941,6 +941,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun showTeacherSchedulesFragment() {
+        findViewById<NavigationView>(R.id.nav_view).setCheckedItem(R.id.nav_teacher_schedules)
         showContainerFragment(
             "Horarios de profesores",
             dev.zihowl.dog.ui.teacherschedules.TeacherSchedulesFragment::class.java
@@ -994,6 +995,7 @@ class MainActivity : AppCompatActivity(),
     private fun showNotificationsFragment(
         initialTab: Int = dev.zihowl.dog.ui.notifications.NotificationsFragment.TAB_NOTIFICATIONS
     ) {
+        findViewById<NavigationView>(R.id.nav_view).setCheckedItem(R.id.nav_notifications)
         showContainerFragment(
             "Notificaciones",
             dev.zihowl.dog.ui.notifications.NotificationsFragment::class.java,
@@ -1074,6 +1076,7 @@ class MainActivity : AppCompatActivity(),
 
 
     private fun showScheduleSetupFragment() {
+        findViewById<NavigationView>(R.id.nav_view).setCheckedItem(R.id.nav_my_group)
         contentMainView.visibility = View.GONE
         tabLayout.visibility = View.GONE
         fragmentContainer.visibility = View.VISIBLE
@@ -1091,6 +1094,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun showPerformanceFragment() {
+        findViewById<NavigationView>(R.id.nav_view).setCheckedItem(R.id.nav_performance)
         contentMainView.visibility = View.GONE
         tabLayout.visibility = View.GONE
         fragmentContainer.visibility = View.VISIBLE
