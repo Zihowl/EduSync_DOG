@@ -22,6 +22,8 @@ import dev.zihowl.dog.ui.common.applySystemBarsPadding
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.badge.BadgeDrawable
+import com.google.android.material.badge.BadgeUtils
 import com.google.android.material.navigation.NavigationView
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity(),
     private lateinit var viewPager: ViewPager2
     private lateinit var toolbar: Toolbar
     private lateinit var toggle: ActionBarDrawerToggle
+    private var hamburgerBadge: BadgeDrawable? = null
     private lateinit var tabLayout: TabLayout
     private lateinit var contentMainView: View
     private lateinit var fragmentContainer: View
@@ -538,29 +541,30 @@ class MainActivity : AppCompatActivity(),
     /**
      * Contadores reactivos en el drawer: "Tareas compartidas (N)" cuando hay
      * tareas pendientes de responder; "Notificaciones (N)" para no leídas.
-     * Además mantiene un dot rojo sobre el ícono del hamburger del toolbar
-     * cuando hay cualquier pendiente.
+     * Además muestra un badge numérico sobre el ícono del hamburger del
+     * toolbar con la suma de pendientes.
      */
     private fun wireDrawerBadges() {
         val nav = findViewById<NavigationView>(R.id.nav_view)
         repository.pendingSharedTaskCount.observe(this) { count ->
             setDrawerItemBadge(nav, R.id.nav_share_task, count ?: 0)
-            updateHamburgerDot()
+            updateHamburgerBadge()
         }
         repository.unreadNotificationCount.observe(this) { count ->
             setDrawerItemBadge(nav, R.id.nav_notifications, count ?: 0)
-            updateHamburgerDot()
+            updateHamburgerBadge()
         }
     }
 
+    /**
+     * Mantiene un TextView persistente como `actionView` del item, solo
+     * cambiando texto/visibilidad. Asignar `actionView = null` para limpiar
+     * no siempre se refleja porque `NavigationMenuPresenter` cachea los
+     * ViewHolders.
+     */
     private fun setDrawerItemBadge(nav: NavigationView, itemId: Int, count: Int) {
         val item = nav.menu.findItem(itemId) ?: return
-        if (count <= 0) {
-            item.actionView = null
-            return
-        }
-        val tv = TextView(this).apply {
-            text = if (count > 99) "99+" else count.toString()
+        val tv = (item.actionView as? TextView) ?: TextView(this).apply {
             setTextColor(android.graphics.Color.WHITE)
             textSize = 12f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -570,18 +574,48 @@ class MainActivity : AppCompatActivity(),
             setPadding(px, 0, px, 0)
             minWidth = (resources.displayMetrics.density * 22).toInt()
             gravity = android.view.Gravity.CENTER
+            item.actionView = this
         }
-        item.actionView = tv
+        if (count <= 0) {
+            tv.visibility = View.GONE
+        } else {
+            tv.text = if (count > 99) "99+" else count.toString()
+            tv.visibility = View.VISIBLE
+        }
     }
 
-    private fun updateHamburgerDot() {
+    private fun updateHamburgerBadge() {
         val pending = (repository.pendingSharedTaskCount.value ?: 0) +
             (repository.unreadNotificationCount.value ?: 0)
-        toggle.drawerArrowDrawable.color = if (pending > 0) {
-            androidx.core.content.ContextCompat.getColor(this, R.color.dog_red_dot)
-        } else {
-            androidx.core.content.ContextCompat.getColor(this, android.R.color.darker_gray)
+        toolbar.post {
+            val anchor = findToolbarNavigationView() ?: return@post
+            val badge = hamburgerBadge ?: BadgeDrawable.create(this).also {
+                it.backgroundColor = androidx.core.content.ContextCompat
+                    .getColor(this, R.color.dog_red_dot)
+                it.badgeTextColor = android.graphics.Color.WHITE
+                it.maxCharacterCount = 3
+                BadgeUtils.attachBadgeDrawable(it, anchor)
+                hamburgerBadge = it
+            }
+            badge.number = pending
+            badge.isVisible = pending > 0
         }
+    }
+
+    /**
+     * El ícono de navegación del Toolbar es un `ImageButton` interno sin id
+     * público. Lo localizamos por su content description (la misma que usa
+     * `ActionBarDrawerToggle` al crearlo).
+     */
+    private fun findToolbarNavigationView(): View? {
+        val descOpen = getString(R.string.navigation_drawer_open)
+        val descClose = getString(R.string.navigation_drawer_close)
+        for (i in 0 until toolbar.childCount) {
+            val child = toolbar.getChildAt(i)
+            val cd = child.contentDescription?.toString() ?: continue
+            if (cd == descOpen || cd == descClose) return child
+        }
+        return null
     }
 
     private fun setupToolbarAndDrawer() {
