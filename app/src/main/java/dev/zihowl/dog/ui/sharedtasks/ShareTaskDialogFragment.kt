@@ -130,11 +130,19 @@ private fun ShareContent(
             loading = false
             return@LaunchedEffect
         }
-        candidates = client.shareCandidates(baseUrl, token, null)
+        val result = client.shareCandidates(baseUrl, token, null)
         loading = false
-        if (candidates.isEmpty()) {
-            error = "No hay compañeros disponibles. Configura tu grupo en 'Mi grupo y materias'."
-        }
+        result.fold(
+            onSuccess = { list ->
+                candidates = list
+                if (list.isEmpty()) {
+                    error = "No hay compañeros en tu grupo. Verifica tu configuración en 'Mi grupo y materias'."
+                }
+            },
+            onFailure = {
+                error = "No se pudo cargar la lista de compañeros. Revisa tu conexión al servidor."
+            }
+        )
     }
 
     val filtered = remember(query, candidates) {

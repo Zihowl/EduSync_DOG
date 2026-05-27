@@ -159,7 +159,7 @@ class CollaborationClient(
         baseUrl: String,
         accessToken: String,
         search: String?
-    ): List<ShareCandidate> {
+    ): Result<List<ShareCandidate>> {
         val query = """
             query(${'$'}s: String) {
               ShareCandidates(search: ${'$'}s) { userId username fullName role }
@@ -169,22 +169,19 @@ class CollaborationClient(
         if (!search.isNullOrBlank()) variables.put("s", search.trim())
         return runCatching {
             GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
-        }.fold(
-            onSuccess = { resp ->
-                val arr = resp.data?.optJSONArray("ShareCandidates") ?: JSONArray()
-                (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONObject(i)?.let {
-                        ShareCandidate(
-                            userId = it.optString("userId"),
-                            username = it.optString("username"),
-                            fullName = it.optString("fullName"),
-                            role = it.optString("role")
-                        )
-                    }
+        }.map { resp ->
+            val arr = resp.data?.optJSONArray("ShareCandidates") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let {
+                    ShareCandidate(
+                        userId = it.optString("userId"),
+                        username = it.optString("username"),
+                        fullName = it.optString("fullName"),
+                        role = it.optString("role")
+                    )
                 }
-            },
-            onFailure = { emptyList() }
-        )
+            }
+        }
     }
 
     suspend fun shareTask(

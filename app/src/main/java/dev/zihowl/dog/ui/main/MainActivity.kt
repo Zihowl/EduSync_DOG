@@ -889,6 +889,9 @@ class MainActivity : AppCompatActivity(),
         // los eventos durables del servidor se materializan al volver a la app.
         registerFcmTokenIfPossible()
         refreshNotificationEventsFromServer()
+        // Refresca la bandeja de tareas compartidas para que aparezcan
+        // incluso sin abrir la pestaña de Notificaciones.
+        refreshSharedTaskInboxFromServer()
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
@@ -1146,6 +1149,55 @@ class MainActivity : AppCompatActivity(),
             supportFragmentManager.beginTransaction()
                 .remove(it)
                 .commit()
+        }
+    }
+
+    /**
+     * Refresca la bandeja de tareas compartidas desde el servidor,
+     * poblando la tabla SharedTaskInbox con tareas recibidas. Esta
+     * llamada es necesaria en onResume() para que las tareas aparezcan
+     * en la bandeja incluso si el usuario nunca abre la pestaña de Notificaciones.
+     */
+    private fun refreshSharedTaskInboxFromServer() {
+        if (sessionManager.isGuestMode) return
+        val baseUrl = sessionManager.serverBaseUrl ?: return
+        val token = sessionManager.accessToken ?: return
+        if (baseUrl.isBlank() || token.isBlank()) return
+
+        lifecycleScope.launch {
+            val client = dev.zihowl.dog.data.remote.CollaborationClient()
+            val remoteInbox = runCatching { client.inbox(baseUrl, token) }
+                .getOrNull() ?: return@launch
+            val owner = sessionManager.currentOwner()
+            val known = repository.knownSharedTaskIds(owner)
+            for (item in remoteInbox) {
+                repository.upsertSharedTask(
+                    dev.zihowl.dog.data.model.SharedTaskInbox(
+                        sharedTaskId = item.sharedTaskId,
+                        owner = owner,
+                        titlePreview = item.titlePreview,
+                        scope = item.scope,
+                        status = item.status,
+                        ownerUserId = item.ownerUserId,
+                        ownerUsername = item.ownerUsername,
+                        ownerFullName = item.ownerFullName,
+                        ciphertext = item.ciphertext,
+                        encKey = item.encKey
+                    )
+                )
+                if (item.sharedTaskId !in known && item.status == "PENDING") {
+                    repository.addNotification(
+                        dev.zihowl.dog.data.model.Notification(
+                            owner = owner,
+                            title = "Nueva tarea compartida",
+                            body = "${dev.zihowl.dog.data.remote.displayIdentity(item.ownerFullName, item.ownerUsername)} te compartió: ${item.titlePreview}",
+                            type = dev.zihowl.dog.data.model.Notification.TYPE_TASK_SHARED,
+                            subjectName = item.titlePreview,
+                            newValue = item.sharedTaskId
+                        )
+                    )
+                }
+            }
         }
     }
 
