@@ -338,19 +338,15 @@ class ScheduleFragment : Fragment() {
 
         val displayList = mutableListOf<Any>()
         if (uniqueEvents.isNotEmpty()) {
-            displayList.add(HEADER_UNIQUE)
+            displayList.add(ManualEventsAdapter.SectionHeader(HEADER_UNIQUE, uniqueEvents.size, isUniqueExpanded))
             if (isUniqueExpanded) displayList.addAll(uniqueEvents)
         }
         if (recurrentEvents.isNotEmpty()) {
-            displayList.add(HEADER_RECURRENT)
+            displayList.add(ManualEventsAdapter.SectionHeader(HEADER_RECURRENT, recurrentEvents.size, isRecurrentExpanded))
             if (isRecurrentExpanded) displayList.addAll(recurrentEvents)
         }
 
         adapter.submitList(displayList)
-        adapter.setExpandedHeaders(setOf(
-            HEADER_UNIQUE.takeIf { isUniqueExpanded },
-            HEADER_RECURRENT.takeIf { isRecurrentExpanded }
-        ).filterNotNull().toSet())
 
         emptyScheduleText.visibility = if (uniqueEvents.isEmpty() && recurrentEvents.isEmpty()) View.VISIBLE else View.GONE
     }

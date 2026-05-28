@@ -151,11 +151,11 @@ class SubjectDetailFragment : Fragment() {
 
         val displayList = mutableListOf<Any>()
         if (pending.isNotEmpty()) {
-            displayList.add(HEADER_PENDING)
+            displayList.add(TasksAdapter.SectionHeader(HEADER_PENDING, pending.size, isPendingTasksExpanded))
             if (isPendingTasksExpanded) displayList.addAll(pending)
         }
         if (completed.isNotEmpty()) {
-            displayList.add(HEADER_COMPLETED)
+            displayList.add(TasksAdapter.SectionHeader(HEADER_COMPLETED, completed.size, isCompletedTasksExpanded))
             if (isCompletedTasksExpanded) displayList.addAll(completed)
         }
         tasksAdapter.submitList(displayList)

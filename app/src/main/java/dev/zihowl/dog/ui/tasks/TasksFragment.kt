@@ -134,24 +134,21 @@ class TasksFragment : Fragment() {
         val completed = viewModel.completedTasks.value
 
         if (!pending.isNullOrEmpty()) {
-            displayList.add(HEADER_PENDING)
-            if (viewModel.isPendingExpanded.value == true) {
-                displayList.addAll(pending)
-            }
+            val expanded = viewModel.isPendingExpanded.value == true
+            displayList.add(TasksAdapter.SectionHeader(HEADER_PENDING, pending.size, expanded))
+            if (expanded) displayList.addAll(pending)
         }
 
         if (!completed.isNullOrEmpty()) {
-            displayList.add(HEADER_COMPLETED)
-            if (viewModel.isCompletedExpanded.value == true) {
-                displayList.addAll(completed)
-            }
+            val expanded = viewModel.isCompletedExpanded.value == true
+            displayList.add(TasksAdapter.SectionHeader(HEADER_COMPLETED, completed.size, expanded))
+            if (expanded) displayList.addAll(completed)
         }
 
         if (!notCompleted.isNullOrEmpty()) {
-            displayList.add(HEADER_NOT_COMPLETED)
-            if (viewModel.isNotCompletedExpanded.value == true) {
-                displayList.addAll(notCompleted)
-            }
+            val expanded = viewModel.isNotCompletedExpanded.value == true
+            displayList.add(TasksAdapter.SectionHeader(HEADER_NOT_COMPLETED, notCompleted.size, expanded))
+            if (expanded) displayList.addAll(notCompleted)
         }
         adapter.submitList(displayList)
         val empty = pending.isNullOrEmpty() && notCompleted.isNullOrEmpty() && completed.isNullOrEmpty()

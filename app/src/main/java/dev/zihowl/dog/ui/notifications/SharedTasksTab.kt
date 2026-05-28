@@ -3,7 +3,9 @@ package dev.zihowl.dog.ui.notifications
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,42 +72,87 @@ internal fun SharedTasksScreen(
             }
             return
         }
+        var receivedExpanded by rememberSaveable { mutableStateOf(true) }
+        var sentExpanded by rememberSaveable { mutableStateOf(true) }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item { SectionTitle("Recibidas") }
-            if (inbox.isEmpty()) {
-                item { EmptyHint("No te han compartido tareas.") }
-            }
-            items(inbox.size) { i ->
-                InboxCard(
-                    item = inbox[i],
-                    preview = previews[inbox[i].sharedTaskId],
-                    onRespond = onRespond,
-                    onDismiss = onDismiss
+            item {
+                SectionHeader(
+                    text = "Recibidas",
+                    count = inbox.size,
+                    expanded = receivedExpanded,
+                    onToggle = { receivedExpanded = !receivedExpanded }
                 )
+            }
+            if (receivedExpanded) {
+                if (inbox.isEmpty()) {
+                    item { EmptyHint("No te han compartido tareas.") }
+                }
+                items(inbox.size) { i ->
+                    InboxCard(
+                        item = inbox[i],
+                        preview = previews[inbox[i].sharedTaskId],
+                        onRespond = onRespond,
+                        onDismiss = onDismiss
+                    )
+                }
             }
 
             item { Spacer(Modifier.height(8.dp)) }
-            item { SectionTitle("Enviadas") }
-            if (outbox.isEmpty()) {
-                item { EmptyHint("No has compartido tareas.") }
+            item {
+                SectionHeader(
+                    text = "Enviadas",
+                    count = outbox.size,
+                    expanded = sentExpanded,
+                    onToggle = { sentExpanded = !sentExpanded }
+                )
             }
-            items(outbox.size) { i -> OutboxCard(outbox[i], onRemind, onDismiss) }
+            if (sentExpanded) {
+                if (outbox.isEmpty()) {
+                    item { EmptyHint("No has compartido tareas.") }
+                }
+                items(outbox.size) { i -> OutboxCard(outbox[i], onRemind, onDismiss) }
+            }
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+private fun SectionHeader(
+    text: String,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else 180f,
+        label = "section-chevron"
     )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onToggle)
+            .padding(top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (count > 0) "$text ($count)" else text,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "▾",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.rotate(rotation)
+        )
+    }
 }
 
 @Composable

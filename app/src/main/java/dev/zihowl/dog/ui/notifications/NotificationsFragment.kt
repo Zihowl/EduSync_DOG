@@ -39,8 +39,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +69,7 @@ import dev.zihowl.dog.data.model.Notification
 import dev.zihowl.dog.data.model.SharedTaskInbox
 import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.ui.sharedtasks.SharedTasksViewModel
+import dev.zihowl.dog.ui.theme.DogAppTheme
 import kotlinx.coroutines.launch
 
 /**
@@ -133,12 +132,7 @@ class NotificationsFragment : Fragment() {
         return ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val isDark = (resources.configuration.uiMode and
-                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                androidx.compose.material3.MaterialTheme(
-                    colorScheme = if (isDark) darkColorScheme() else lightColorScheme()
-                ) {
+                DogAppTheme {
                     InboxTabsScreen(
                         initialTab = initialTab,
                         notifications = notificationsHolder.value,

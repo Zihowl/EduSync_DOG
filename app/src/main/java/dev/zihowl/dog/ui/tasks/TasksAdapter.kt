@@ -24,6 +24,8 @@ class TasksAdapter(
     private val onSharedBadgeClick: (Task) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+    data class SectionHeader(val title: String, val count: Int, val expanded: Boolean)
+
     companion object {
         private const val VIEW_TYPE_HEADER = 0
         private const val VIEW_TYPE_TASK = 1
@@ -49,7 +51,7 @@ class TasksAdapter(
     }
 
     override fun getItemViewType(position: Int): Int {
-        return if (displayList[position] is String) VIEW_TYPE_HEADER else VIEW_TYPE_TASK
+        return if (displayList[position] is SectionHeader) VIEW_TYPE_HEADER else VIEW_TYPE_TASK
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -65,7 +67,7 @@ class TasksAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         if (holder.itemViewType == VIEW_TYPE_HEADER) {
-            (holder as HeaderViewHolder).bind(displayList[position] as String)
+            (holder as HeaderViewHolder).bind(displayList[position] as SectionHeader)
         } else {
             val task = displayList[position] as Task
             val taskHolder = holder as TaskViewHolder
@@ -167,9 +169,15 @@ class TasksAdapter(
         private val headerTitle: TextView = itemView.findViewById(R.id.header_title)
         private val expandIcon: ImageView = itemView.findViewById(R.id.expand_icon)
 
-        fun bind(title: String) {
-            headerTitle.text = title
-            itemView.setOnClickListener { listener(title) }
+        fun bind(header: SectionHeader) {
+            headerTitle.text = if (header.count > 0) "${header.title} (${header.count})" else header.title
+            val target = if (header.expanded) 0f else 180f
+            if (expandIcon.rotation != target) {
+                expandIcon.animate().rotation(target).setDuration(180L).start()
+            } else {
+                expandIcon.rotation = target
+            }
+            itemView.setOnClickListener { listener(header.title) }
         }
     }
 }
