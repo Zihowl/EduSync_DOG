@@ -54,6 +54,20 @@ class DogMessagingService : FirebaseMessagingService() {
 
         Log.d(TAG, "FCM data-only recibido: type=$type sharedTaskId=$sharedTaskId")
 
+        // Guard contra toques fantasma (modelo viral): si la copia local no
+        // existe o está en estado terminal (UNLINKED/COMPLETED/DISMISSED_DONE),
+        // descartamos el push silenciosamente. La consulta corre en el hilo de
+        // IO; si no hay sesión activa no podemos validar y dejamos pasar.
+        if (type == CollaborationClient.NotificationEvent.TYPE_TASK_REMINDER &&
+            sharedTaskId.isNotBlank()
+        ) {
+            val app = applicationContext as? DogApplication
+            if (app != null && shouldDropPhantomReminder(app, sharedTaskId)) {
+                Log.d(TAG, "Descartando TASK_REMINDER fantasma para $sharedTaskId")
+                return
+            }
+        }
+
         when (type) {
             CollaborationClient.NotificationEvent.TYPE_TASK_SHARED -> {
                 val identity = displayIdentity(
@@ -130,7 +144,51 @@ class DogMessagingService : FirebaseMessagingService() {
                     "$identity completó: $titlePreview", titlePreview)
             }
 
+            CollaborationClient.NotificationEvent.TYPE_TASK_INVITATION_RESPONDED -> {
+                val identity = displayIdentity(
+                    data["recipientFullName"].orEmpty(),
+                    data["recipientUsername"].orEmpty()
+                )
+                val accepted = data["accepted"]?.toBooleanStrictOrNull() ?: true
+                val title = if (accepted) "Tarea aceptada" else "Tarea rechazada"
+                val body = if (accepted) "$identity aceptó: $titlePreview"
+                else "$identity rechazó: $titlePreview"
+                NotificationHelper.notifyTaskResponse(applicationContext, sharedTaskId, title, body)
+                persistInApp(Notification.TYPE_TASK_RESPONSE, sharedTaskId, title, body, titlePreview)
+            }
+
             else -> Log.w(TAG, "Tipo de push desconocido: $type")
+        }
+    }
+
+    /**
+     * Para reminders entrantes: si la copia local no existe (porque me
+     * desvinculé) o el sub_state ya cerró la colaboración, descartamos sin
+     * notificar. Se ejecuta sincrónicamente con `runBlocking` aceptable: el
+     * callback de FCM corre en un worker y la consulta cifrada de SQLCipher
+     * suele tardar <20 ms.
+     */
+    private fun shouldDropPhantomReminder(app: DogApplication, sharedTaskId: String): Boolean {
+        return try {
+            val session = SessionManager(applicationContext)
+            val owner = session.currentOwner()
+            kotlinx.coroutines.runBlocking {
+                val repo = app.repository()
+                val task = repo.findTaskBySharedId(owner, sharedTaskId)
+                val inbox = repo.findSharedTaskInbox(sharedTaskId)
+                val terminalLocal = task != null &&
+                    (task.sharedSubState == dev.zihowl.dog.data.model.Task.SUB_STATE_UNLINKED ||
+                        task.sharedSubState == dev.zihowl.dog.data.model.Task.SUB_STATE_COMPLETED ||
+                        task.sharedSubState == dev.zihowl.dog.data.model.Task.SUB_STATE_DISMISSED_DONE)
+                val terminalInbox = inbox != null &&
+                    (inbox.subState == dev.zihowl.dog.data.model.SharedTaskInbox.SUB_STATE_UNLINKED ||
+                        inbox.subState == dev.zihowl.dog.data.model.SharedTaskInbox.SUB_STATE_COMPLETED ||
+                        inbox.subState == dev.zihowl.dog.data.model.SharedTaskInbox.SUB_STATE_DISMISSED_DONE)
+                (task == null && inbox == null) || terminalLocal || terminalInbox
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "phantom-check falló, dejando pasar el push: ${e.message}")
+            false
         }
     }
 

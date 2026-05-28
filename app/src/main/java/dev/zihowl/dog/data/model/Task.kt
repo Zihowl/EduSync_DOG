@@ -40,7 +40,17 @@ data class Task(
      * "Compartida" en la lista local y abrir la hoja de toques sin tener que
      * consultar el outbox cada vez.
      */
-    val sharedOutTaskId: String? = null
+    val sharedOutTaskId: String? = null,
+    /**
+     * Sub-estado de mi copia de tarea compartida (modelo viral 010_collab_viral):
+     * `OPEN`, `COMPLETED`, `DISMISSED_DONE`, `UNLINKED`. `null` cuando la tarea
+     * no está vinculada a una colaboración. Reflejo bidireccional con `status`:
+     * marcar la tarea como completada localmente la pone en COMPLETED; reabrirla
+     * la regresa a OPEN. `DISMISSED_DONE` lo activa explícitamente "Cerrar sin
+     * hacer". Desvincular pone `UNLINKED` (la copia se elimina localmente, así
+     * que normalmente ese estado solo vive durante el push pendiente).
+     */
+    val sharedSubState: String? = null
 ) : Serializable {
 
     fun isShared(): Boolean = linkedSharedTaskId != null || sharedOutTaskId != null
@@ -54,5 +64,10 @@ data class Task(
         const val STATUS_PENDING = "PENDING"
         const val STATUS_COMPLETED = "COMPLETED"
         const val STATUS_NOT_COMPLETED = "NOT_COMPLETED"
+
+        const val SUB_STATE_OPEN = "OPEN"
+        const val SUB_STATE_COMPLETED = "COMPLETED"
+        const val SUB_STATE_DISMISSED_DONE = "DISMISSED_DONE"
+        const val SUB_STATE_UNLINKED = "UNLINKED"
     }
 }

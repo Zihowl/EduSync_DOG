@@ -27,7 +27,19 @@ class CollaborationClient(
         val userId: String,
         val username: String,
         val fullName: String,
-        val role: String
+        val role: String,
+        /**
+         * En contexto de reenvío (`shareCandidates(sharedTaskId=…)`), `true`
+         * cuando el candidato ya recibió una invitación PENDING para esa
+         * tarea. Se muestra deshabilitado con mensaje genérico, sin revelar
+         * al inviter. Fuera de ese contexto siempre es `false`.
+         */
+        val alreadyInvited: Boolean = false,
+        /**
+         * En contexto de reenvío, `true` cuando el candidato ya tiene una
+         * copia ACCEPTED activa (sub_state ∈ {OPEN, COMPLETED, DISMISSED_DONE}).
+         */
+        val alreadyHasCopy: Boolean = false
     )
 
     data class InboxItem(
@@ -37,9 +49,14 @@ class CollaborationClient(
         val scope: String,
         val titlePreview: String,
         val status: String,
+        /** OPEN | COMPLETED | DISMISSED_DONE | UNLINKED. */
+        val subState: String,
         val ownerUserId: String,
         val ownerUsername: String,
-        val ownerFullName: String
+        val ownerFullName: String,
+        val inviterUserId: String?,
+        val inviterUsername: String?,
+        val inviterFullName: String?
     )
 
     /**
@@ -55,6 +72,10 @@ class CollaborationClient(
         val role: String,
         /** "OWNER" para el dueño, "ACCEPTED" para destinatarios. */
         val status: String,
+        /** OPEN | COMPLETED | DISMISSED_DONE para RECIPIENT; "OWNER" para dueño. */
+        val subState: String,
+        /** Inviter directo de esta fila (modelo viral). */
+        val inviterUserId: String?,
         val completed: Boolean,
         val remindersSent24h: Int
     )
@@ -64,6 +85,9 @@ class CollaborationClient(
         val username: String,
         val fullName: String,
         val status: String,
+        /** OPEN | COMPLETED | DISMISSED_DONE | UNLINKED. */
+        val subState: String,
+        val inviterUserId: String?,
         val remindersSent24h: Int,
         val completed: Boolean = false,
         val archivedByRecipient: Boolean = false
@@ -75,6 +99,17 @@ class CollaborationClient(
         val titlePreview: String,
         val recipients: List<RecipientStatus>
     )
+
+    /** Resultado de `ForwardSharedTask`: clasificación por anti-duplicado. */
+    sealed class ForwardResult {
+        data class Success(
+            val sharedTaskId: String,
+            val invited: List<String>,
+            val alreadyInvited: List<String>,
+            val alreadyHasCopy: List<String>
+        ) : ForwardResult()
+        data class Error(val message: String?) : ForwardResult()
+    }
 
     /**
      * Evento durable de notificación devuelto por `MyNotificationEvents`.
@@ -99,6 +134,10 @@ class CollaborationClient(
             const val TYPE_TASK_REJECTED = "TASK_REJECTED"
             const val TYPE_TASK_REMINDER = "TASK_REMINDER"
             const val TYPE_TASK_COMPLETED = "TASK_COMPLETED"
+            /** Modelo viral: respuesta dirigida solo al inviter directo. */
+            const val TYPE_TASK_INVITATION_RESPONDED = "TASK_INVITATION_RESPONDED"
+            /** Modelo viral: la invitación se cancela por <2 activos. */
+            const val TYPE_INVITATION_CANCELED = "INVITATION_CANCELED"
         }
     }
 
@@ -110,6 +149,8 @@ class CollaborationClient(
     sealed class RespondResult {
         data class Success(val accepted: Boolean, val ciphertext: String?, val encKey: String?) :
             RespondResult()
+        /** El servidor canceló la invitación entre que llegó y respondí. */
+        object InvitationCanceled : RespondResult()
         data class Error(val message: String?) : RespondResult()
     }
 
@@ -155,18 +196,27 @@ class CollaborationClient(
         )
     }
 
+    /**
+     * Candidatos para compartir/reenviar. Si se pasa `sharedTaskId`, el
+     * servidor calcula `alreadyInvited`/`alreadyHasCopy` para mostrarlos
+     * deshabilitados sin revelar al inviter previo.
+     */
     suspend fun shareCandidates(
         baseUrl: String,
         accessToken: String,
-        search: String?
+        search: String?,
+        sharedTaskId: String? = null
     ): Result<List<ShareCandidate>> {
         val query = """
-            query(${'$'}s: String) {
-              ShareCandidates(search: ${'$'}s) { userId username fullName role }
+            query(${'$'}s: String, ${'$'}t: String) {
+              ShareCandidates(search: ${'$'}s, sharedTaskId: ${'$'}t) {
+                userId username fullName role alreadyInvited alreadyHasCopy
+              }
             }
         """.trimIndent()
         val variables = JSONObject()
         if (!search.isNullOrBlank()) variables.put("s", search.trim())
+        if (!sharedTaskId.isNullOrBlank()) variables.put("t", sharedTaskId)
         return runCatching {
             GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
         }.map { resp ->
@@ -177,7 +227,9 @@ class CollaborationClient(
                         userId = it.optString("userId"),
                         username = it.optString("username"),
                         fullName = it.optString("fullName"),
-                        role = it.optString("role")
+                        role = it.optString("role"),
+                        alreadyInvited = it.optBoolean("alreadyInvited", false),
+                        alreadyHasCopy = it.optBoolean("alreadyHasCopy", false)
                     )
                 }
             }
@@ -245,16 +297,19 @@ class CollaborationClient(
         }.fold(
             onSuccess = { resp ->
                 val msg = resp.firstErrorMessage()
-                if (msg != null) {
-                    RespondResult.Error(msg)
-                } else {
-                    val r = resp.data?.optJSONObject("RespondSharedTask")
-                    if (r == null) RespondResult.Error(null)
-                    else RespondResult.Success(
-                        accepted = r.optBoolean("accepted", false),
-                        ciphertext = r.optString("ciphertext").takeIf { it.isNotBlank() },
-                        encKey = r.optString("encKey").takeIf { it.isNotBlank() }
-                    )
+                when {
+                    msg == null -> {
+                        val r = resp.data?.optJSONObject("RespondSharedTask")
+                        if (r == null) RespondResult.Error(null)
+                        else RespondResult.Success(
+                            accepted = r.optBoolean("accepted", false),
+                            ciphertext = r.optString("ciphertext").takeIf { it.isNotBlank() },
+                            encKey = r.optString("encKey").takeIf { it.isNotBlank() }
+                        )
+                    }
+                    msg.contains("INVITATION_CANCELED", ignoreCase = true) ->
+                        RespondResult.InvitationCanceled
+                    else -> RespondResult.Error(msg)
                 }
             },
             onFailure = { RespondResult.Error(it.message) }
@@ -301,8 +356,9 @@ class CollaborationClient(
         val query = """
             query {
               SharedTaskInbox {
-                sharedTaskId ciphertext encKey scope titlePreview status
+                sharedTaskId ciphertext encKey scope titlePreview status subState
                 ownerUserId ownerUsername ownerFullName
+                inviterUserId inviterUsername inviterFullName
               }
             }
         """.trimIndent()
@@ -312,19 +368,56 @@ class CollaborationClient(
             onSuccess = { resp ->
                 val arr = resp.data?.optJSONArray("SharedTaskInbox") ?: JSONArray()
                 (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONObject(i)?.let {
-                        InboxItem(
-                            sharedTaskId = it.optString("sharedTaskId"),
-                            ciphertext = it.optString("ciphertext"),
-                            encKey = it.optString("encKey"),
-                            scope = it.optString("scope"),
-                            titlePreview = it.optString("titlePreview"),
-                            status = it.optString("status"),
-                            ownerUserId = it.optString("ownerUserId"),
-                            ownerUsername = it.optString("ownerUsername"),
-                            ownerFullName = it.optString("ownerFullName")
-                        )
-                    }
+                    arr.optJSONObject(i)?.let { parseInboxItem(it) }
+                }
+            },
+            onFailure = { emptyList() }
+        )
+    }
+
+    private fun parseInboxItem(it: JSONObject): InboxItem = InboxItem(
+        sharedTaskId = it.optString("sharedTaskId"),
+        ciphertext = it.optString("ciphertext"),
+        encKey = it.optString("encKey"),
+        scope = it.optString("scope"),
+        titlePreview = it.optString("titlePreview"),
+        status = it.optString("status"),
+        subState = it.optString("subState").ifBlank { "OPEN" },
+        ownerUserId = it.optString("ownerUserId"),
+        ownerUsername = it.optString("ownerUsername"),
+        ownerFullName = it.optString("ownerFullName"),
+        inviterUserId = it.optString("inviterUserId").takeIf { s -> s.isNotBlank() && s != "null" },
+        inviterUsername = it.optString("inviterUsername").takeIf { s -> s.isNotBlank() && s != "null" },
+        inviterFullName = it.optString("inviterFullName").takeIf { s -> s.isNotBlank() && s != "null" }
+    )
+
+    /**
+     * Carga la pestaña unificada de la pantalla de tareas compartidas:
+     * `INVITATIONS` o `LINKED` (modelo viral). Devuelve los mismos campos que
+     * `SharedTaskInbox` para que la UI los pueda mostrar con preview cifrada.
+     */
+    suspend fun mySharedTasks(
+        baseUrl: String,
+        accessToken: String,
+        filter: String
+    ): List<InboxItem> {
+        val query = """
+            query(${'$'}f: String!) {
+              MySharedTasks(filter: ${'$'}f) {
+                sharedTaskId ciphertext encKey scope titlePreview status subState
+                ownerUserId ownerUsername ownerFullName
+                inviterUserId inviterUsername inviterFullName
+              }
+            }
+        """.trimIndent()
+        val variables = JSONObject().put("f", filter)
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { resp ->
+                val arr = resp.data?.optJSONArray("MySharedTasks") ?: JSONArray()
+                (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { parseInboxItem(it) }
                 }
             },
             onFailure = { emptyList() }
@@ -346,7 +439,8 @@ class CollaborationClient(
         val query = """
             query(${'$'}id: String!) {
               SharedTaskParticipants(sharedTaskId: ${'$'}id) {
-                userId username fullName role status completed remindersSent24H
+                userId username fullName role status subState inviterUserId
+                completed remindersSent24H
               }
             }
         """.trimIndent()
@@ -372,6 +466,9 @@ class CollaborationClient(
                             fullName = it.optString("fullName"),
                             role = it.optString("role"),
                             status = it.optString("status"),
+                            subState = it.optString("subState").ifBlank { "" },
+                            inviterUserId = it.optString("inviterUserId")
+                                .takeIf { s -> s.isNotBlank() && s != "null" },
                             completed = it.optBoolean("completed", false),
                             remindersSent24h = it.optInt("remindersSent24H", 0)
                         )
@@ -395,8 +492,8 @@ class CollaborationClient(
               SharedTaskOutbox {
                 sharedTaskId scope titlePreview
                 recipients {
-                  userId username fullName status remindersSent24H
-                  completed archivedByRecipient
+                  userId username fullName status subState inviterUserId
+                  remindersSent24H completed archivedByRecipient
                 }
               }
             }
@@ -416,6 +513,9 @@ class CollaborationClient(
                                 username = it.optString("username"),
                                 fullName = it.optString("fullName"),
                                 status = it.optString("status"),
+                                subState = it.optString("subState").ifBlank { "OPEN" },
+                                inviterUserId = it.optString("inviterUserId")
+                                    .takeIf { s -> s.isNotBlank() && s != "null" },
                                 remindersSent24h = it.optInt("remindersSent24H", 0),
                                 completed = it.optBoolean("completed", false),
                                 archivedByRecipient = it.optBoolean("archivedByRecipient", false)
@@ -563,6 +663,117 @@ class CollaborationClient(
                 }
             },
             onFailure = { emptyList() }
+        )
+    }
+
+    /**
+     * Reenvía una tarea compartida existente a más compañeros (modelo viral).
+     * El servidor aplica anti-duplicado por `(sharedTaskId, recipient)` y
+     * devuelve la clasificación. Cualquier participante activo puede invocarlo.
+     */
+    suspend fun forwardSharedTask(
+        baseUrl: String,
+        accessToken: String,
+        sharedTaskId: String,
+        recipientIds: List<String>
+    ): ForwardResult {
+        val query = """
+            mutation(${'$'}i: ForwardSharedTaskInput!) {
+              ForwardSharedTask(input: ${'$'}i) {
+                sharedTaskId invited alreadyInvited alreadyHasCopy
+              }
+            }
+        """.trimIndent()
+        val variables = JSONObject().put(
+            "i",
+            JSONObject()
+                .put("sharedTaskId", sharedTaskId)
+                .put("recipientIds", JSONArray(recipientIds))
+        )
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { resp ->
+                val msg = resp.firstErrorMessage()
+                if (msg != null) ForwardResult.Error(msg)
+                else {
+                    val r = resp.data?.optJSONObject("ForwardSharedTask")
+                    if (r == null) ForwardResult.Error(null)
+                    else ForwardResult.Success(
+                        sharedTaskId = r.optString("sharedTaskId"),
+                        invited = jsonArrayToStringList(r.optJSONArray("invited")),
+                        alreadyInvited = jsonArrayToStringList(r.optJSONArray("alreadyInvited")),
+                        alreadyHasCopy = jsonArrayToStringList(r.optJSONArray("alreadyHasCopy"))
+                    )
+                }
+            },
+            onFailure = { ForwardResult.Error(it.message) }
+        )
+    }
+
+    private fun jsonArrayToStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { arr.optString(it) }
+    }
+
+    /**
+     * Desvincula al usuario de la tarea (modelo viral). Devuelve el número de
+     * invitaciones PENDING canceladas como huérfanas, o `null` si falló.
+     */
+    suspend fun unlinkSharedTask(
+        baseUrl: String,
+        accessToken: String,
+        sharedTaskId: String
+    ): Int? {
+        val query = """
+            mutation(${'$'}i: UnlinkSharedTaskInput!) {
+              UnlinkSharedTask(input: ${'$'}i)
+            }
+        """.trimIndent()
+        val variables = JSONObject().put(
+            "i",
+            JSONObject().put("sharedTaskId", sharedTaskId)
+        )
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { resp ->
+                if (resp.firstErrorMessage() != null) null
+                else resp.data?.optInt("UnlinkSharedTask", 0)
+            },
+            onFailure = {
+                Log.w(TAG, "unlinkSharedTask failed: ${it.message}")
+                null
+            }
+        )
+    }
+
+    /**
+     * Cambia el sub-estado de la copia local: `OPEN`, `COMPLETED` o
+     * `DISMISSED_DONE`. Para desvincular usa [unlinkSharedTask].
+     */
+    suspend fun setSharedTaskSubState(
+        baseUrl: String,
+        accessToken: String,
+        sharedTaskId: String,
+        subState: String
+    ): Boolean {
+        val query = """
+            mutation(${'$'}i: SetSharedTaskSubStateInput!) {
+              SetSharedTaskSubState(input: ${'$'}i)
+            }
+        """.trimIndent()
+        val variables = JSONObject().put(
+            "i",
+            JSONObject()
+                .put("sharedTaskId", sharedTaskId)
+                .put("subState", subState)
+        )
+        return runCatching {
+            GraphQL.post(client, baseUrl, query, variables, bearerToken = accessToken)
+        }.fold(
+            onSuccess = { it.firstErrorMessage() == null },
+            onFailure = { false }
         )
     }
 

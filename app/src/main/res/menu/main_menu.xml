@@ -48,4 +48,14 @@
         android:icon="@android:drawable/ic_popup_reminder"
         android:visible="false"
         app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_task_dismiss_done"
+        android:title="@string/action_task_dismiss_done"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_task_unlink"
+        android:title="@string/action_task_unlink"
+        android:visible="false"
+        app:showAsAction="never" />
 </menu>

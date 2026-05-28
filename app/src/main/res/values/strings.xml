@@ -169,4 +169,16 @@
     <string name="nudge_remaining">Te quedan %1$d toques hoy para %2$s</string>
     <string name="nudge_limit_reached">Límite alcanzado: máximo 3 toques por compañero en 24 h</string>
     <string name="nudge_no_session">Los toques requieren conexión con el servidor</string>
+
+    <!-- Modelo viral: tri-estado del botón y overflow de tareas vinculadas -->
+    <string name="nudge_status_closed">Cerrada</string>
+    <string name="nudge_status_owner">Dueño</string>
+    <string name="nudge_button_pending">Pendiente</string>
+    <string name="nudge_button_closed">Cerrada</string>
+    <string name="action_task_dismiss_done">Cerrar sin hacer</string>
+    <string name="action_task_unlink">Desvincular tarea compartida</string>
+    <string name="shared_task_unlink_confirm">Tu copia se eliminará de tu listado. ¿Continuar?</string>
+    <string name="shared_task_no_longer_active">La tarea compartida ya no está activa</string>
+    <string name="shared_task_already_invited">Ya recibió una invitación</string>
+    <string name="shared_task_already_has_copy">Ya tiene una copia</string>
 </resources>

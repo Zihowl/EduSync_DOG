@@ -764,6 +764,26 @@ class DogRepository(
         withContext(Dispatchers.IO) { sharedTaskDao.deleteById(sharedTaskId) }
     }
 
+    suspend fun updateSharedTaskSubState(sharedTaskId: String, subState: String) {
+        withContext(Dispatchers.IO) { sharedTaskDao.updateSubState(sharedTaskId, subState) }
+    }
+
+    suspend fun findSharedTaskInbox(sharedTaskId: String): SharedTaskInbox? {
+        return withContext(Dispatchers.IO) { sharedTaskDao.findById(sharedTaskId) }
+    }
+
+    /**
+     * Devuelve la tarea local vinculada a una colaboración (como dueño o
+     * receptor aceptado). Se usa para reflejar bidireccionalmente el
+     * `sharedSubState` al recibir cambios desde el servidor y para
+     * desvincular/cerrar sin hacer desde la pantalla de Tareas.
+     */
+    suspend fun findTaskBySharedId(owner: String, sharedTaskId: String): Task? {
+        return withContext(Dispatchers.IO) {
+            taskDao.findBySharedTaskId(owner, sharedTaskId)
+        }
+    }
+
     /** Lee la caché local de participantes (para `NudgeParticipantsBottomSheet` offline). */
     suspend fun sharedTaskParticipantsCache(sharedTaskId: String): List<SharedTaskParticipantCache> {
         return withContext(Dispatchers.IO) {

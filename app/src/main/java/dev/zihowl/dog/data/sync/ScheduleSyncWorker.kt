@@ -14,6 +14,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.zihowl.dog.DogApplication
 import dev.zihowl.dog.R
+import dev.zihowl.dog.data.model.Notification
+import dev.zihowl.dog.data.remote.CollaborationClient
+import dev.zihowl.dog.data.remote.displayIdentity
 import dev.zihowl.dog.data.repository.OfficialScheduleSyncer
 import dev.zihowl.dog.data.session.SessionManager
 import java.util.concurrent.TimeUnit
@@ -54,8 +57,13 @@ class ScheduleSyncWorker(
         } else {
             syncer.syncForStudent()
         }
-        
+
         android.util.Log.i("ScheduleSyncWorker", "Sync result for role ${session.role}: $result")
+
+        // Modelo viral: drenado de notification_events del servidor (eventos
+        // que llegan solo durables — accepted/rejected/completed/canceled).
+        // Falla silenciosamente para no interrumpir el sync principal.
+        drainNotificationEvents(session)
 
         return when (result) {
             is OfficialScheduleSyncer.Result.Success,
@@ -66,6 +74,75 @@ class ScheduleSyncWorker(
                 android.util.Log.e("ScheduleSyncWorker", "Sync error: ${(result as? OfficialScheduleSyncer.Result.Error)?.message}")
                 Result.retry()
             }
+        }
+    }
+
+    private suspend fun drainNotificationEvents(session: SessionManager) {
+        val baseUrl = session.serverBaseUrl ?: return
+        val token = session.accessToken ?: return
+        if (session.isGuestMode) return
+        val app = applicationContext as? DogApplication ?: return
+        val owner = session.currentOwner()
+        val client = CollaborationClient()
+        val events = runCatching {
+            client.myNotificationEvents(baseUrl, token, sinceIso = null, limit = 50)
+        }.getOrNull().orEmpty().filter { !it.acked }
+        if (events.isEmpty()) return
+        val repo = app.repository()
+        val toAck = mutableListOf<String>()
+        for (e in events) {
+            val sharedTaskId = e.sharedTaskId ?: continue
+            val actor = displayIdentity(e.actorFullName.orEmpty(), e.actorUsername.orEmpty())
+            val title = e.titlePreview.orEmpty()
+            when (e.eventType) {
+                CollaborationClient.NotificationEvent.TYPE_INVITATION_CANCELED -> {
+                    // La invitación se canceló: borramos local y avisamos en
+                    // la bandeja in-app con un mensaje genérico.
+                    repo.deleteSharedTask(sharedTaskId)
+                    repo.addNotification(
+                        Notification(
+                            owner = owner,
+                            title = "Tarea compartida cancelada",
+                            body = "La tarea compartida ya no está activa: $title",
+                            type = Notification.TYPE_TASK_RESPONSE,
+                            subjectName = title,
+                            newValue = sharedTaskId
+                        )
+                    )
+                }
+                CollaborationClient.NotificationEvent.TYPE_TASK_ACCEPTED -> {
+                    repo.addNotification(
+                        Notification(
+                            owner = owner,
+                            title = "Tarea aceptada",
+                            body = "$actor aceptó: $title",
+                            type = Notification.TYPE_TASK_RESPONSE,
+                            subjectName = title,
+                            newValue = sharedTaskId
+                        )
+                    )
+                }
+                CollaborationClient.NotificationEvent.TYPE_TASK_REJECTED -> {
+                    repo.addNotification(
+                        Notification(
+                            owner = owner,
+                            title = "Tarea rechazada",
+                            body = "$actor rechazó: $title",
+                            type = Notification.TYPE_TASK_RESPONSE,
+                            subjectName = title,
+                            newValue = sharedTaskId
+                        )
+                    )
+                }
+                CollaborationClient.NotificationEvent.TYPE_TASK_COMPLETED -> {
+                    // Sin push, llega por foreground: actualizar la copia
+                    // local del owner queda al refresh del outbox.
+                }
+            }
+            toAck.add(e.id)
+        }
+        if (toAck.isNotEmpty()) {
+            runCatching { client.ackNotificationEvents(baseUrl, token, toAck) }
         }
     }
 

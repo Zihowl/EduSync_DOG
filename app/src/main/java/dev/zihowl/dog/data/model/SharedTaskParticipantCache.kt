@@ -26,6 +26,10 @@ data class SharedTaskParticipantCache(
     val role: String,
     /** "OWNER" para el dueño, "ACCEPTED" para destinatarios. */
     val status: String,
+    /** Sub-estado de su copia: OPEN | COMPLETED | DISMISSED_DONE (vacío para OWNER). */
+    val subState: String = "",
+    /** UUID del inviter directo de esa fila (modelo viral). */
+    val inviterUserId: String = "",
     val completed: Boolean,
     val remindersSent24h: Int,
     val updatedAt: Long = System.currentTimeMillis()

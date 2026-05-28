@@ -56,6 +56,18 @@ interface TaskDao {
     )
     fun localSharedTaskIdsForOwner(owner: String): List<String>
 
+    /**
+     * Tarea local vinculada a un `sharedTaskId` (como receptor que aceptó o
+     * dueño que compartió). Usada para desvincular/reabrir/cerrar sin hacer
+     * desde la pantalla de Tareas. Toma la primera; en la práctica solo hay una.
+     */
+    @Query(
+        "SELECT * FROM tasks " +
+            "WHERE owner = :owner AND deletedAt IS NULL AND " +
+            "(linkedSharedTaskId = :sharedTaskId OR sharedOutTaskId = :sharedTaskId) LIMIT 1"
+    )
+    fun findBySharedTaskId(owner: String, sharedTaskId: String): Task?
+
     @Query("DELETE FROM tasks WHERE owner = :owner")
     fun deleteByOwner(owner: String): Int
 

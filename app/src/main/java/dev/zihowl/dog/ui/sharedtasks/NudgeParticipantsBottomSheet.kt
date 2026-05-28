@@ -71,6 +71,8 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
         /** "OWNER" o "RECIPIENT". */
         val role: String,
         val status: String,
+        /** OPEN | COMPLETED | DISMISSED_DONE | "OWNER" (modelo viral). */
+        val subState: String,
         val completed: Boolean,
         val remindersSent24h: Int
     )
@@ -144,6 +146,8 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
                                 fullName = it.fullName,
                                 role = it.role,
                                 status = it.status,
+                                subState = it.subState,
+                                inviterUserId = it.inviterUserId.orEmpty(),
                                 completed = it.completed,
                                 remindersSent24h = it.remindersSent24h
                             )
@@ -156,6 +160,7 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
                             fullName = it.fullName,
                             role = it.role,
                             status = it.status,
+                            subState = it.subState,
                             completed = it.completed,
                             remindersSent24h = it.remindersSent24h
                         )
@@ -168,6 +173,7 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
                             fullName = it.fullName,
                             role = it.role,
                             status = it.status,
+                            subState = it.subState,
                             completed = it.completed,
                             remindersSent24h = it.remindersSent24h
                         )
@@ -279,16 +285,25 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
         isPending: Boolean,
         onNudge: () -> Unit
     ) {
-        val statusLabel = when (participant.status) {
-            "PENDING" -> stringResource(R.string.nudge_status_pending)
-            "ACCEPTED" -> if (participant.completed)
-                stringResource(R.string.nudge_status_completed)
-            else stringResource(R.string.nudge_status_accepted)
-            "REJECTED" -> stringResource(R.string.nudge_status_rejected)
-            "OWNER" -> "Dueño"
-            else -> participant.status
+        // Modelo viral: el botón tiene tri-estado — Pendiente (status=PENDING),
+        // Cerrada (sub_state ∈ {COMPLETED, DISMISSED_DONE}), o el botón activo
+        // de toque. El dueño (sub_state="OWNER") y los ACCEPTED+OPEN sí reciben.
+        val closed = participant.subState == "COMPLETED" ||
+            participant.subState == "DISMISSED_DONE"
+        val isPendingInvitation = participant.status == "PENDING"
+        val statusLabel = when {
+            isPendingInvitation -> stringResource(R.string.nudge_status_pending)
+            closed -> stringResource(R.string.nudge_status_closed)
+            participant.status == "REJECTED" -> stringResource(R.string.nudge_status_rejected)
+            participant.role == "OWNER" -> stringResource(R.string.nudge_status_owner)
+            else -> stringResource(R.string.nudge_status_accepted)
         }
-        val canNudge = !participant.completed && participant.status != "REJECTED"
+        val canNudge = !closed && participant.status != "REJECTED" && !isPendingInvitation
+        val buttonLabel = when {
+            isPendingInvitation -> stringResource(R.string.nudge_button_pending)
+            closed -> stringResource(R.string.nudge_button_closed)
+            else -> stringResource(R.string.nudge_button)
+        }
         val identity = displayIdentity(participant.fullName, participant.username)
 
         Row(
@@ -324,7 +339,7 @@ class NudgeParticipantsBottomSheet : BottomSheetDialogFragment() {
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 } else {
-                    Text(stringResource(R.string.nudge_button))
+                    Text(buttonLabel)
                 }
             }
         }

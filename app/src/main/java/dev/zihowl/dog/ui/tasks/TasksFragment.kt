@@ -190,6 +190,18 @@ class TasksFragment : Fragment() {
                     ?: (onlyOne?.isShared() == true)
                 menu.findItem(R.id.action_task_nudge)?.isVisible =
                     isSelection && onlyOne?.isShared() == true && stillLive
+
+                // Acciones del modelo viral (overflow): solo para tareas
+                // vinculadas vivas. "Cerrar sin hacer" no aplica si ya está
+                // completada o cerrada; "Desvincular" se ofrece siempre que
+                // haya vínculo activo.
+                val isLinkedLive = isSelection && selectedCount == 1 &&
+                    onlyOne?.isShared() == true && stillLive
+                val notDoneYet = onlyOne?.status == Task.STATUS_PENDING &&
+                    onlyOne.sharedSubState != Task.SUB_STATE_DISMISSED_DONE
+                menu.findItem(R.id.action_task_dismiss_done)?.isVisible =
+                    isLinkedLive && notDoneYet
+                menu.findItem(R.id.action_task_unlink)?.isVisible = isLinkedLive
             }
 
             override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
@@ -215,6 +227,14 @@ class TasksFragment : Fragment() {
                         openNudgeSheet()
                         true
                     }
+                    R.id.action_task_dismiss_done -> {
+                        dismissSelectedAsDone()
+                        true
+                    }
+                    R.id.action_task_unlink -> {
+                        confirmUnlinkSelected()
+                        true
+                    }
                     else -> false
                 }
             }
@@ -222,9 +242,9 @@ class TasksFragment : Fragment() {
     }
 
     /**
-     * Comparte la tarea seleccionada con compañeros (RQF-APP-45). Abre el
-     * `ShareTaskDialogFragment` (búsqueda + "Todo el grupo") y delega el envío
-     * cifrado a [sendSharedTask].
+     * Comparte la tarea seleccionada con compañeros. Si la tarea ya está
+     * vinculada (modelo viral), se reenvía con `ForwardSharedTask`; si no, se
+     * crea una nueva colaboración con `ShareTask`.
      */
     private fun shareSelectedTask() {
         val task = viewModel.selectedTasks.value?.firstOrNull() ?: return
@@ -243,7 +263,13 @@ class TasksFragment : Fragment() {
         val token = session.accessToken!!
         val client = CollaborationClient()
 
-        val dialog = dev.zihowl.dog.ui.sharedtasks.ShareTaskDialogFragment.newInstance(task.title)
+        val existingId = task.sharedTaskId()
+        val dialog = if (existingId != null) {
+            dev.zihowl.dog.ui.sharedtasks.ShareTaskDialogFragment
+                .newInstanceForForward(task.title, existingId)
+        } else {
+            dev.zihowl.dog.ui.sharedtasks.ShareTaskDialogFragment.newInstance(task.title)
+        }
         dialog.setListener(object : dev.zihowl.dog.ui.sharedtasks.ShareTaskDialogFragment.Listener {
             override fun onConfirm(
                 recipients: List<CollaborationClient.ShareCandidate>,
@@ -257,10 +283,38 @@ class TasksFragment : Fragment() {
                     ).show()
                     return
                 }
-                sendSharedTask(client, baseUrl, token, task, recipients, scope)
+                if (existingId != null) {
+                    sharedTasksViewModel.forwardShare(existingId, recipients.map { it.userId })
+                    viewModel.finishSelectionMode()
+                } else {
+                    sendSharedTask(client, baseUrl, token, task, recipients, scope)
+                }
             }
         })
         dialog.show(parentFragmentManager, "ShareTaskDialog")
+    }
+
+    /** Cierra la tarea seleccionada como "sin hacer" (sub_state=DISMISSED_DONE). */
+    private fun dismissSelectedAsDone() {
+        val task = viewModel.selectedTasks.value?.singleOrNull() ?: return
+        if (task.sharedTaskId() == null) return
+        sharedTasksViewModel.dismissDone(task)
+        viewModel.finishSelectionMode()
+    }
+
+    /** Pide confirmación y desvincula la tarea seleccionada del modelo viral. */
+    private fun confirmUnlinkSelected() {
+        val task = viewModel.selectedTasks.value?.singleOrNull() ?: return
+        val sharedId = task.sharedTaskId() ?: return
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Desvincular tarea compartida")
+            .setMessage("Tu copia se eliminará de tu listado. ¿Continuar?")
+            .setPositiveButton("Desvincular") { _, _ ->
+                sharedTasksViewModel.unlinkLocal(sharedId)
+                viewModel.finishSelectionMode()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun sendSharedTask(
@@ -313,10 +367,44 @@ class TasksFragment : Fragment() {
     }
 
     private fun showDeleteConfirmationDialog() {
+        val selected = viewModel.selectedTasks.value.orEmpty()
+        // Si hay tareas vinculadas a una colaboración viva, eliminar local =
+        // desvincular del lado servidor. Lo decimos explícitamente en la
+        // confirmación (modelo viral) y derivamos al flujo `unlinkLocal`.
+        val activeIds = viewModel.activeSharedTaskIds.value
+        val linkedLive = selected.filter {
+            val sid = it.sharedTaskId()
+            sid != null && (activeIds?.contains(sid) ?: it.isShared())
+        }
+        val pureLocal = selected - linkedLive.toSet()
+        val message = when {
+            linkedLive.isNotEmpty() && pureLocal.isEmpty() ->
+                "Tu copia se eliminará de tu listado y te desvincularás de la tarea compartida."
+            linkedLive.isNotEmpty() ->
+                "Algunas tareas están vinculadas: tu copia se eliminará y te desvincularás."
+            else -> "¿Estás seguro de que quieres eliminar las tareas seleccionadas?"
+        }
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Confirmar Eliminación")
-            .setMessage("¿Estás seguro de que quieres eliminar las tareas seleccionadas?")
-            .setPositiveButton("Eliminar") { _, _ -> viewModel.deleteSelectedTasks(requireContext()) }
+            .setMessage(message)
+            .setPositiveButton("Eliminar") { _, _ ->
+                if (pureLocal.isNotEmpty()) {
+                    val target = pureLocal.toSet()
+                    val orig = viewModel.selectedTasks.value.orEmpty().toSet()
+                    val toRestore = orig - target
+                    // deleteSelectedTasks borra todo lo seleccionado; restringimos
+                    // el set a las tareas no vinculadas y restauramos selección
+                    // para mantener compatibilidad con el ViewModel.
+                    viewModel.replaceSelection(target)
+                    viewModel.deleteSelectedTasks(requireContext())
+                    viewModel.replaceSelection(toRestore)
+                }
+                linkedLive.forEach { t ->
+                    val sid = t.sharedTaskId() ?: return@forEach
+                    sharedTasksViewModel.unlinkLocal(sid)
+                }
+                viewModel.finishSelectionMode()
+            }
             .setNegativeButton("Cancelar", null)
             .show()
     }

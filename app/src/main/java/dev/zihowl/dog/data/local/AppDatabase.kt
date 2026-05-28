@@ -20,7 +20,7 @@ import android.util.Log
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
-@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class, SharedTaskParticipantCache::class], version = 18, exportSchema = false)
+@Database(entities = [Subject::class, Task::class, Note::class, ManualEvent::class, SyncQueueItem::class, Notification::class, SharedTaskInbox::class, OfficialBlock::class, SharedTaskParticipantCache::class], version = 19, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun subjectDao(): SubjectDao
@@ -243,6 +243,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v19: modelo viral de tareas compartidas (010_collab_viral). Añade
+         * `subState` y campos del inviter a `shared_task_inbox`/`shared_task_participants`
+         * y `sharedSubState` a `tasks`. Backfill: tareas locales con
+         * `linkedSharedTaskId`/`sharedOutTaskId` arrancan en OPEN; las filas
+         * del inbox heredan inviter del owner para no perder el push directo.
+         */
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN sharedSubState TEXT")
+                db.execSQL(
+                    "UPDATE tasks SET sharedSubState = 'OPEN' " +
+                        "WHERE sharedSubState IS NULL AND (linkedSharedTaskId IS NOT NULL OR sharedOutTaskId IS NOT NULL)"
+                )
+
+                db.execSQL("ALTER TABLE shared_task_inbox ADD COLUMN subState TEXT NOT NULL DEFAULT 'OPEN'")
+                db.execSQL("ALTER TABLE shared_task_inbox ADD COLUMN inviterUserId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE shared_task_inbox ADD COLUMN inviterUsername TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE shared_task_inbox ADD COLUMN inviterFullName TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "UPDATE shared_task_inbox SET " +
+                        "inviterUserId = ownerUserId, " +
+                        "inviterUsername = ownerUsername, " +
+                        "inviterFullName = ownerFullName"
+                )
+
+                db.execSQL("ALTER TABLE shared_task_participants ADD COLUMN subState TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE shared_task_participants ADD COLUMN inviterUserId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         private const val DB_NAME = "dog_database.db"
         private const val TAG = "AppDatabase"
 
@@ -338,7 +369,7 @@ abstract class AppDatabase : RoomDatabase() {
                         .addMigrations(
                             MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
+                            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19
                         )
                         .fallbackToDestructiveMigration()
                         .build()

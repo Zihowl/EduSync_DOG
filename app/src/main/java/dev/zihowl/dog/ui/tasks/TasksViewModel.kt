@@ -83,18 +83,29 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
                 Task.STATUS_COMPLETED -> Task.STATUS_PENDING
                 else -> Task.STATUS_PENDING
             }
-            repository.updateTask(task.copy(status = newStatus))
+            val completed = newStatus == Task.STATUS_COMPLETED
+            val newSubState = when {
+                task.sharedTaskId() == null -> task.sharedSubState
+                completed -> Task.SUB_STATE_COMPLETED
+                // Si la copia estaba cerrada como "sin hacer", desmarcarla la
+                // reabre limpiamente a OPEN (no preservar DISMISSED_DONE).
+                else -> Task.SUB_STATE_OPEN
+            }
+            repository.updateTask(task.copy(status = newStatus, sharedSubState = newSubState))
 
             // Propaga al backend cuando la tarea proviene de una tarea
-            // compartida aceptada (RQF-APP-47 + bloqueo de toques).
-            val sharedId = task.linkedSharedTaskId ?: return@launch
+            // compartida aceptada o yo la compartí (modelo viral).
+            val sharedId = task.sharedTaskId() ?: return@launch
             val ctx = context ?: return@launch
             val session = SessionManager(ctx)
             val baseUrl = session.serverBaseUrl ?: return@launch
             val accessToken = session.accessToken ?: return@launch
             if (session.isGuestMode) return@launch
-            val completed = newStatus == Task.STATUS_COMPLETED
-            CollaborationClient().markSharedTaskCompleted(baseUrl, accessToken, sharedId, completed)
+            val client = CollaborationClient()
+            // SetSharedTaskSubState es la API viral; markSharedTaskCompleted se
+            // mantiene como retrocompatibilidad pero el sub_state es la fuente
+            // de verdad. Enviamos solo uno para evitar dobles eventos.
+            client.setSharedTaskSubState(baseUrl, accessToken, sharedId, newSubState ?: Task.SUB_STATE_OPEN)
         }
     }
 
@@ -111,6 +122,12 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    /** Reemplaza el conjunto seleccionado (útil para acotar acciones masivas). */
+    fun replaceSelection(tasks: Set<Task>) {
+        _selectedTasks.value = tasks
+        _isSelectionMode.value = tasks.isNotEmpty()
     }
 
     fun toggleSelection(task: Task) {

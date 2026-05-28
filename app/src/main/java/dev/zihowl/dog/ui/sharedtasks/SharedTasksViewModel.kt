@@ -6,6 +6,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import dev.zihowl.dog.DogApplication
+import dev.zihowl.dog.data.model.InboxTab
 import dev.zihowl.dog.data.model.Notification
 import dev.zihowl.dog.data.model.SharedTaskInbox
 import dev.zihowl.dog.data.model.Task
@@ -77,9 +78,13 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                         titlePreview = item.titlePreview,
                         scope = item.scope,
                         status = item.status,
+                        subState = item.subState,
                         ownerUserId = item.ownerUserId,
                         ownerUsername = item.ownerUsername,
                         ownerFullName = item.ownerFullName,
+                        inviterUserId = item.inviterUserId.orEmpty(),
+                        inviterUsername = item.inviterUsername.orEmpty(),
+                        inviterFullName = item.inviterFullName.orEmpty(),
                         ciphertext = item.ciphertext,
                         encKey = item.encKey
                     )
@@ -88,12 +93,18 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                     previewMap[item.sharedTaskId] = TaskPreview.from(task)
                 }
                 if (item.sharedTaskId !in known && item.status == "PENDING") {
+                    val inviterName = item.inviterFullName.orEmpty()
+                    val inviterUsername = item.inviterUsername.orEmpty()
+                    val identity = if (inviterName.isNotBlank() || inviterUsername.isNotBlank()) {
+                        displayIdentity(inviterName, inviterUsername)
+                    } else {
+                        displayIdentity(item.ownerFullName, item.ownerUsername)
+                    }
                     repository.addNotification(
                         Notification(
                             owner = owner,
                             title = "Nueva tarea compartida",
-                            body = "${displayIdentity(item.ownerFullName, item.ownerUsername)} " +
-                                "te compartió: ${item.titlePreview}",
+                            body = "$identity te compartió: ${item.titlePreview}",
                             type = Notification.TYPE_TASK_SHARED,
                             subjectName = item.titlePreview,
                             newValue = item.sharedTaskId
@@ -105,31 +116,58 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
             val outboxList = client.outbox(baseUrl, token)
             _outbox.value = outboxList
 
-            // Conjunto "vivo" de tareas compartidas: usado para gating del
-            // badge en la lista de tareas. Una tarea sigue siendo compartida
-            // si yo (receptor) tengo invitación pendiente/aceptada o si yo
-            // (dueño) tengo al menos un destinatario pendiente/aceptado.
-            //
-            // Nota: descartar la tarjeta del inbox sólo oculta la notificación
-            // local; la colaboración sigue viva (el receptor conservó la copia
-            // y puede recibir/enviar toques). Por eso NO usamos
-            // `archivedByRecipient` como kill-switch y, además, unimos los ids
-            // que el cliente mantiene localmente (sharedOutTaskId/linkedSharedTaskId).
+            // Conjunto "vivo" de tareas compartidas (modelo viral): la
+            // colaboración sigue viva mientras haya al menos un participante
+            // distinto a mí en estado PENDING o ACCEPTED+sub_state activo
+            // (no UNLINKED). Para receptores miramos status PENDING/ACCEPTED
+            // y sub_state ≠ UNLINKED en mi propia bandeja; para owners miramos
+            // si hay recipients PENDING o ACCEPTED con sub_state activo.
             val active = HashSet<String>()
             for (item in remoteInbox) {
-                if (item.status == SharedTaskInbox.STATUS_PENDING ||
+                val activeStatus = item.status == SharedTaskInbox.STATUS_PENDING ||
                     item.status == SharedTaskInbox.STATUS_ACCEPTED
-                ) active.add(item.sharedTaskId)
+                val notUnlinked = item.subState != SharedTaskInbox.SUB_STATE_UNLINKED
+                if (activeStatus && notUnlinked) active.add(item.sharedTaskId)
             }
             for (item in outboxList) {
                 val anyActive = item.recipients.any { r ->
-                    r.status == "PENDING" || r.status == "ACCEPTED"
+                    r.status == "PENDING" ||
+                        (r.status == "ACCEPTED" && r.subState != "UNLINKED")
                 }
                 if (anyActive) active.add(item.sharedTaskId)
             }
             active.addAll(repository.localSharedTaskIds(owner))
             repository.setActiveSharedTaskIds(active)
             _loading.value = false
+        }
+    }
+
+    private val _invitations =
+        MutableLiveData<List<CollaborationClient.InboxItem>>(emptyList())
+    val invitations: LiveData<List<CollaborationClient.InboxItem>> = _invitations
+
+    private val _linked =
+        MutableLiveData<List<CollaborationClient.InboxItem>>(emptyList())
+    val linked: LiveData<List<CollaborationClient.InboxItem>> = _linked
+
+    /** Carga una tab (`INVITATIONS` o `LINKED`) desde el servidor. */
+    fun loadTab(tab: InboxTab) {
+        if (!canCollaborate()) return
+        val baseUrl = session.serverBaseUrl ?: return
+        val token = session.accessToken ?: return
+        viewModelScope.launch {
+            val items = client.mySharedTasks(baseUrl, token, tab.toGraphQlFilter())
+            val previewMap = HashMap<String, TaskPreview>(_previews.value.orEmpty())
+            for (item in items) {
+                SharedTaskCodec.decrypt(item.ciphertext, item.encKey)?.let { task ->
+                    previewMap[item.sharedTaskId] = TaskPreview.from(task)
+                }
+            }
+            _previews.value = previewMap
+            when (tab) {
+                InboxTab.INVITATIONS -> _invitations.value = items
+                InboxTab.LINKED -> _linked.value = items
+            }
         }
     }
 
@@ -156,7 +194,8 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                             repository.addTask(
                                 task.copy(
                                     owner = owner,
-                                    linkedSharedTaskId = item.sharedTaskId
+                                    linkedSharedTaskId = item.sharedTaskId,
+                                    sharedSubState = Task.SUB_STATE_OPEN
                                 )
                             )
                             _message.value = "Tarea aceptada y agregada a tus tareas"
@@ -166,6 +205,10 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                     } else {
                         _message.value = "Tarea rechazada"
                     }
+                }
+                CollaborationClient.RespondResult.InvitationCanceled -> {
+                    repository.deleteSharedTask(item.sharedTaskId)
+                    _message.value = "La tarea compartida ya no está activa"
                 }
                 is CollaborationClient.RespondResult.Error -> {
                     _message.value = result.message ?: "No se pudo procesar la respuesta"
@@ -206,22 +249,134 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Descarta la tarjeta de la bandeja una vez que el usuario ya actuó sobre
-     * ella (aceptó/rechazó como destinatario, o ya no le interesa darle
-     * seguimiento como emisor). Elimina la fila local de inmediato para que
-     * desaparezca de la lista, y en segundo plano archiva la tarea en el
-     * servidor para que no vuelva a aparecer en el próximo `refresh()`.
+     * Descarta la tarjeta de la bandeja. En el modelo viral significa
+     * "desvincularme": el servidor marca mi fila como UNLINKED y, si quedan
+     * <2 participantes activos, cancela invitaciones huérfanas. Borra la copia
+     * local también.
      */
     fun dismiss(sharedTaskId: String) {
         viewModelScope.launch {
+            val owner = session.currentOwner()
+            val localTask = repository.findTaskBySharedId(owner, sharedTaskId)
+            repository.deleteSharedTask(sharedTaskId)
+            if (localTask != null) repository.deleteTasks(listOf(localTask))
+            if (canCollaborate()) {
+                val baseUrl = session.serverBaseUrl ?: return@launch
+                val token = session.accessToken ?: return@launch
+                client.unlinkSharedTask(baseUrl, token, sharedTaskId)
+                _outbox.value = client.outbox(baseUrl, token)
+            }
+        }
+    }
+
+    /**
+     * Reenvía una tarea compartida a más compañeros usando el `sharedTaskId`
+     * propio del solicitante (modelo viral). El servidor responde con los
+     * grupos `invited`/`alreadyInvited`/`alreadyHasCopy` y la UI muestra un
+     * mensaje informativo.
+     */
+    fun forwardShare(sharedTaskId: String, recipientIds: List<String>) {
+        if (!canCollaborate()) {
+            _message.value = "Esta función requiere conexión con el servidor"
+            return
+        }
+        if (recipientIds.isEmpty()) {
+            _message.value = "Selecciona al menos un compañero"
+            return
+        }
+        val baseUrl = session.serverBaseUrl ?: return
+        val token = session.accessToken ?: return
+        _loading.value = true
+        viewModelScope.launch {
+            when (val result = client.forwardSharedTask(baseUrl, token, sharedTaskId, recipientIds)) {
+                is CollaborationClient.ForwardResult.Success -> {
+                    val parts = buildList {
+                        if (result.invited.isNotEmpty()) add("${result.invited.size} enviada(s)")
+                        if (result.alreadyInvited.isNotEmpty())
+                            add("${result.alreadyInvited.size} ya invitada(s)")
+                        if (result.alreadyHasCopy.isNotEmpty())
+                            add("${result.alreadyHasCopy.size} ya con copia")
+                    }
+                    _message.value = if (parts.isEmpty()) "Sin destinatarios nuevos"
+                    else parts.joinToString(" · ")
+                }
+                is CollaborationClient.ForwardResult.Error ->
+                    _message.value = result.message ?: "No se pudo reenviar la tarea"
+            }
+            _loading.value = false
+        }
+    }
+
+    /**
+     * Desvincula al usuario de la colaboración (modelo viral). Borra la copia
+     * local y la fila del inbox; el servidor marca `UNLINKED` y, si aplica,
+     * cancela invitaciones huérfanas.
+     */
+    fun unlinkLocal(sharedTaskId: String) {
+        viewModelScope.launch {
+            val owner = session.currentOwner()
+            val localTask = repository.findTaskBySharedId(owner, sharedTaskId)
+            if (localTask != null) repository.deleteTasks(listOf(localTask))
             repository.deleteSharedTask(sharedTaskId)
             if (canCollaborate()) {
                 val baseUrl = session.serverBaseUrl ?: return@launch
                 val token = session.accessToken ?: return@launch
-                val ok = client.archiveSharedTask(baseUrl, token, sharedTaskId)
-                if (ok) {
-                    _outbox.value = client.outbox(baseUrl, token)
+                val canceled = client.unlinkSharedTask(baseUrl, token, sharedTaskId)
+                _message.value = when (canceled) {
+                    null -> "No se pudo desvincular la tarea compartida"
+                    0 -> "Te desvinculaste de la tarea compartida"
+                    else -> "Te desvinculaste — $canceled invitación(es) pendiente(s) canceladas"
                 }
+                _outbox.value = client.outbox(baseUrl, token)
+            } else {
+                _message.value = "Sin conexión: se desvinculará al sincronizar"
+            }
+        }
+    }
+
+    /**
+     * Cierra la copia local como "hecho aunque no se hizo" (DISMISSED_DONE).
+     * Marca completed=true en local y notifica al servidor del nuevo sub_state.
+     */
+    fun dismissDone(task: Task) {
+        val sharedId = task.sharedTaskId() ?: return
+        viewModelScope.launch {
+            repository.updateTask(
+                task.copy(
+                    status = Task.STATUS_COMPLETED,
+                    sharedSubState = Task.SUB_STATE_DISMISSED_DONE
+                )
+            )
+            repository.updateSharedTaskSubState(sharedId, Task.SUB_STATE_DISMISSED_DONE)
+            if (canCollaborate()) {
+                val baseUrl = session.serverBaseUrl ?: return@launch
+                val token = session.accessToken ?: return@launch
+                client.setSharedTaskSubState(
+                    baseUrl, token, sharedId, Task.SUB_STATE_DISMISSED_DONE
+                )
+            }
+        }
+    }
+
+    /**
+     * Reabre una copia compartida al desmarcarse como completada localmente
+     * (RQF: reflejo bidireccional). Vuelve a sub_state OPEN tanto local como
+     * en servidor; reactiva los toques.
+     */
+    fun reopenFromLocal(task: Task) {
+        val sharedId = task.sharedTaskId() ?: return
+        viewModelScope.launch {
+            repository.updateTask(
+                task.copy(
+                    status = Task.STATUS_PENDING,
+                    sharedSubState = Task.SUB_STATE_OPEN
+                )
+            )
+            repository.updateSharedTaskSubState(sharedId, Task.SUB_STATE_OPEN)
+            if (canCollaborate()) {
+                val baseUrl = session.serverBaseUrl ?: return@launch
+                val token = session.accessToken ?: return@launch
+                client.setSharedTaskSubState(baseUrl, token, sharedId, Task.SUB_STATE_OPEN)
             }
         }
     }

@@ -27,6 +27,12 @@ interface SharedTaskDao {
     @Query("UPDATE shared_task_inbox SET status = :status WHERE sharedTaskId = :id")
     fun updateStatus(id: String, status: String)
 
+    @Query("UPDATE shared_task_inbox SET subState = :subState WHERE sharedTaskId = :id")
+    fun updateSubState(id: String, subState: String)
+
+    @Query("SELECT * FROM shared_task_inbox WHERE sharedTaskId = :id LIMIT 1")
+    fun findById(id: String): SharedTaskInbox?
+
     @Query("DELETE FROM shared_task_inbox WHERE sharedTaskId = :id")
     fun deleteById(id: String)
 

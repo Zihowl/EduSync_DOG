@@ -70,6 +70,7 @@ class ShareTaskDialogFragment : DialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         taskTitle = arguments?.getString(ARG_TASK_TITLE).orEmpty()
+        val sharedTaskId = arguments?.getString(ARG_SHARED_TASK_ID)
         val view = ComposeView(requireContext()).apply {
             setContent {
                 val isDark = (resources.configuration.uiMode and
@@ -80,6 +81,7 @@ class ShareTaskDialogFragment : DialogFragment() {
                 ) {
                     ShareContent(
                         taskTitle = taskTitle,
+                        sharedTaskId = sharedTaskId,
                         onCancel = { dismiss() },
                         onShare = { picked, scope ->
                             listener?.onConfirm(picked, scope)
@@ -96,9 +98,27 @@ class ShareTaskDialogFragment : DialogFragment() {
 
     companion object {
         private const val ARG_TASK_TITLE = "task_title"
+        private const val ARG_SHARED_TASK_ID = "shared_task_id"
+
+        /** Modo "compartir nueva": el llamador creará un `ShareTask`. */
         fun newInstance(taskTitle: String): ShareTaskDialogFragment {
             return ShareTaskDialogFragment().apply {
                 arguments = Bundle().apply { putString(ARG_TASK_TITLE, taskTitle) }
+            }
+        }
+
+        /**
+         * Modo "reenviar viral": el llamador hará `ForwardSharedTask` con
+         * `sharedTaskId`. Los candidatos llegan con `alreadyInvited`/`alreadyHasCopy`
+         * para deshabilitarse y mostrar mensaje genérico.
+         */
+        fun newInstanceForForward(taskTitle: String, sharedTaskId: String):
+            ShareTaskDialogFragment {
+            return ShareTaskDialogFragment().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_TASK_TITLE, taskTitle)
+                    putString(ARG_SHARED_TASK_ID, sharedTaskId)
+                }
             }
         }
     }
@@ -107,6 +127,7 @@ class ShareTaskDialogFragment : DialogFragment() {
 @Composable
 private fun ShareContent(
     taskTitle: String,
+    sharedTaskId: String?,
     onCancel: () -> Unit,
     onShare: (List<CollaborationClient.ShareCandidate>, String) -> Unit
 ) {
@@ -123,6 +144,7 @@ private fun ShareContent(
     var error by remember { mutableStateOf<String?>(null) }
     var allGroup by remember { mutableStateOf(false) }
     val checked = remember { mutableStateMapOf<String, Boolean>() }
+    val isForward = sharedTaskId != null
 
     LaunchedEffect(Unit) {
         if (baseUrl.isNullOrBlank() || token.isNullOrBlank()) {
@@ -130,7 +152,7 @@ private fun ShareContent(
             loading = false
             return@LaunchedEffect
         }
-        val result = client.shareCandidates(baseUrl, token, null)
+        val result = client.shareCandidates(baseUrl, token, null, sharedTaskId)
         loading = false
         result.fold(
             onSuccess = { list ->
@@ -159,7 +181,7 @@ private fun ShareContent(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Compartir \"$taskTitle\"",
+                text = if (isForward) "Reenviar \"$taskTitle\"" else "Compartir \"$taskTitle\"",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -212,7 +234,13 @@ private fun ShareContent(
                     LazyColumn(modifier = Modifier.heightIn(min = 120.dp, max = 360.dp)) {
                         items(filtered.size) { i ->
                             val c = filtered[i]
-                            val isChecked = checked[c.userId] == true
+                            val disabledReason: String? = when {
+                                c.alreadyHasCopy -> "Ya tiene una copia"
+                                c.alreadyInvited -> "Ya recibió una invitación"
+                                else -> null
+                            }
+                            val isDisabled = disabledReason != null
+                            val isChecked = checked[c.userId] == true && !isDisabled
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -221,8 +249,10 @@ private fun ShareContent(
                             ) {
                                 Checkbox(
                                     checked = isChecked,
-                                    onCheckedChange = { v -> checked[c.userId] = v },
-                                    enabled = !allGroup
+                                    onCheckedChange = { v ->
+                                        if (!isDisabled) checked[c.userId] = v
+                                    },
+                                    enabled = !allGroup && !isDisabled
                                 )
                                 Spacer(Modifier.size(4.dp))
                                 AvatarBubble(displayIdentity(c.fullName, c.username))
@@ -234,18 +264,27 @@ private fun ShareContent(
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = if (c.role.equals("TEACHER", true)) "Docente" else "Alumno",
+                                        text = disabledReason
+                                            ?: if (c.role.equals("TEACHER", true)) "Docente" else "Alumno",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isDisabled)
+                                            MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
                     }
-                    val pickedCount = if (allGroup) candidates.size else checked.values.count { it }
+                    val eligibleCount = candidates.count { !it.alreadyHasCopy && !it.alreadyInvited }
+                    val pickedCount = if (allGroup) eligibleCount
+                    else checked.entries.count { (id, v) ->
+                        v && candidates.any { it.userId == id && !it.alreadyHasCopy && !it.alreadyInvited }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Compartir con $pickedCount compañero(s)",
+                        text = if (isForward)
+                            "Reenviar a $pickedCount compañero(s)"
+                        else "Compartir con $pickedCount compañero(s)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -262,14 +301,15 @@ private fun ShareContent(
                 androidx.compose.material3.Button(
                     enabled = !loading && error == null && (allGroup || checked.values.any { it }),
                     onClick = {
-                        val picked = if (allGroup) candidates
-                        else candidates.filter { checked[it.userId] == true }
+                        val eligible = candidates.filter { !it.alreadyHasCopy && !it.alreadyInvited }
+                        val picked = if (allGroup) eligible
+                        else eligible.filter { checked[it.userId] == true }
                         val resolvedScope =
                             if (allGroup || picked.size == candidates.size) "GROUP" else "SELECTED"
                         onShare(picked, resolvedScope)
                     }
                 ) {
-                    Text("Compartir")
+                    Text(if (isForward) "Reenviar" else "Compartir")
                 }
             }
         }
