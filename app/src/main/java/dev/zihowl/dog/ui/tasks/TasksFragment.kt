@@ -350,6 +350,22 @@ class TasksFragment : Fragment() {
             if (result is CollaborationClient.ShareResult.Success) {
                 viewModel.markTaskAsSharedOut(task, result.sharedTaskId)
                 viewModel.finishSelectionMode()
+                // Badge "Compartida" al instante (optimista): el set se
+                // reconcilia con el servidor en background para cubrir el caso
+                // raro de invitación cancelada por el server entre el share y
+                // el primer refresh.
+                val app = requireContext().applicationContext as? dev.zihowl.dog.DogApplication
+                if (app != null) {
+                    val repo = app.repository()
+                    repo.markSharedTaskActive(result.sharedTaskId)
+                    val session = SessionManager(requireContext())
+                    val baseUrl = session.serverBaseUrl
+                    val accessToken = session.accessToken
+                    val owner = session.currentOwner()
+                    if (!session.isGuestMode && !baseUrl.isNullOrBlank() && !accessToken.isNullOrBlank()) {
+                        repo.refreshSharedActiveSet(baseUrl, accessToken, owner)
+                    }
+                }
             }
         }
     }

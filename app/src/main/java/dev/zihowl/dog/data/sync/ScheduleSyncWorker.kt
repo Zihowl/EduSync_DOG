@@ -90,10 +90,12 @@ class ScheduleSyncWorker(
         if (events.isEmpty()) return
         val repo = app.repository()
         val toAck = mutableListOf<String>()
+        var needsSharedReconcile = false
         for (e in events) {
             val sharedTaskId = e.sharedTaskId ?: continue
             val actor = displayIdentity(e.actorFullName.orEmpty(), e.actorUsername.orEmpty())
             val title = e.titlePreview.orEmpty()
+            if (e.eventType in SHARED_RECONCILE_EVENTS) needsSharedReconcile = true
             when (e.eventType) {
                 CollaborationClient.NotificationEvent.TYPE_INVITATION_CANCELED -> {
                     // La invitación se canceló: borramos local y avisamos en
@@ -161,11 +163,27 @@ class ScheduleSyncWorker(
         if (toAck.isNotEmpty()) {
             runCatching { client.ackNotificationEvents(baseUrl, token, toAck) }
         }
+        if (needsSharedReconcile) {
+            // Sin FCM (o con FCM caído) el badge y el outbox quedaban
+            // desfasados hasta abrir Compartidas. Reconciliamos al final del
+            // drain para que la UI refleje el estado del servidor.
+            runCatching { repo.refreshSharedActiveSet(baseUrl, token, owner) }
+        }
     }
 
     companion object {
         private const val PERIODIC_NAME = "schedule-sync-periodic"
         private const val ONE_SHOT_NAME = "schedule-sync-now"
+
+        private val SHARED_RECONCILE_EVENTS = setOf(
+            CollaborationClient.NotificationEvent.TYPE_TASK_ACCEPTED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_REJECTED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_COMPLETED,
+            CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED,
+            CollaborationClient.NotificationEvent.TYPE_INVITATION_CANCELED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_INVITATION_RESPONDED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_SHARED,
+        )
 
         /** Programa el periódico una sola vez (KEEP). Idempotente. */
         fun enqueuePeriodic(context: Context) {

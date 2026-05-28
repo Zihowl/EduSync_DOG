@@ -157,7 +157,71 @@ class DogMessagingService : FirebaseMessagingService() {
                 persistInApp(Notification.TYPE_TASK_RESPONSE, sharedTaskId, title, body, titlePreview)
             }
 
+            CollaborationClient.NotificationEvent.TYPE_INVITATION_CANCELED -> {
+                NotificationHelper.notifyTaskResponse(
+                    applicationContext,
+                    sharedTaskId,
+                    title = "Tarea compartida cancelada",
+                    body = "La tarea compartida ya no está activa: $titlePreview"
+                )
+                persistInApp(
+                    Notification.TYPE_TASK_RESPONSE, sharedTaskId,
+                    "Tarea compartida cancelada",
+                    "La tarea compartida ya no está activa: $titlePreview", titlePreview
+                )
+            }
+
+            CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED -> {
+                NotificationHelper.notifyTaskResponse(
+                    applicationContext,
+                    sharedTaskId,
+                    title = "Tarea compartida sin compañeros",
+                    body = "Ya nadie más conserva una copia de: $titlePreview"
+                )
+                persistInApp(
+                    Notification.TYPE_TASK_RESPONSE, sharedTaskId,
+                    "Tarea compartida sin compañeros",
+                    "Ya nadie más conserva una copia de: $titlePreview", titlePreview
+                )
+            }
+
             else -> Log.w(TAG, "Tipo de push desconocido: $type")
+        }
+
+        // FCM-as-subscription: cada push que cambia el estado compartido
+        // dispara una reconciliación con el servidor para que `activeSharedTaskIds`
+        // y el outbox se actualicen al instante sin que el usuario abra la
+        // pantalla de Compartidas. `SHARED_TASK_ORPHANED` además limpia el
+        // vínculo local antes de reconciliar.
+        scheduleSharedStateReconcile(type, sharedTaskId)
+    }
+
+    private fun scheduleSharedStateReconcile(type: String, sharedTaskId: String) {
+        when (type) {
+            CollaborationClient.NotificationEvent.TYPE_TASK_SHARED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_ACCEPTED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_REJECTED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_COMPLETED,
+            CollaborationClient.NotificationEvent.TYPE_TASK_INVITATION_RESPONDED,
+            CollaborationClient.NotificationEvent.TYPE_INVITATION_CANCELED,
+            CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED -> { /* ok */ }
+            else -> return
+        }
+        val session = SessionManager(applicationContext)
+        if (session.isGuestMode) return
+        val baseUrl = session.serverBaseUrl
+        val token = session.accessToken
+        if (baseUrl.isNullOrBlank() || token.isNullOrBlank()) return
+        val app = applicationContext as? DogApplication ?: return
+        val owner = session.currentOwner()
+        scope.launch {
+            val repo = app.repository()
+            if (type == CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED &&
+                sharedTaskId.isNotBlank()
+            ) {
+                repo.clearSharedLinkage(owner, sharedTaskId)
+            }
+            repo.refreshSharedActiveSet(baseUrl, token, owner)
         }
     }
 

@@ -68,32 +68,16 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
         _loading.value = true
         viewModelScope.launch {
             val known = repository.knownSharedTaskIds(owner)
-            val remoteInbox = try {
-                client.inbox(baseUrl, token)
-            } catch (t: Throwable) {
+            // El cómputo del set activo, el upsert del inbox local y el
+            // safety-net de orphan-cleanup viven en el repo, así MainActivity,
+            // ScheduleSyncWorker y DogMessagingService pueden disparar el
+            // mismo refresh sin duplicar lógica.
+            val sync = repository.refreshSharedActiveSet(baseUrl, token, owner) ?: run {
                 _loading.value = false
                 return@launch
             }
             val previewMap = HashMap<String, TaskPreview>(_previews.value.orEmpty())
-            for (item in remoteInbox) {
-                repository.upsertSharedTask(
-                    SharedTaskInbox(
-                        sharedTaskId = item.sharedTaskId,
-                        owner = owner,
-                        titlePreview = item.titlePreview,
-                        scope = item.scope,
-                        status = item.status,
-                        subState = item.subState,
-                        ownerUserId = item.ownerUserId,
-                        ownerUsername = item.ownerUsername,
-                        ownerFullName = item.ownerFullName,
-                        inviterUserId = item.inviterUserId.orEmpty(),
-                        inviterUsername = item.inviterUsername.orEmpty(),
-                        inviterFullName = item.inviterFullName.orEmpty(),
-                        ciphertext = item.ciphertext,
-                        encKey = item.encKey
-                    )
-                )
+            for (item in sync.inbox) {
                 SharedTaskCodec.decrypt(item.ciphertext, item.encKey)?.let { task ->
                     previewMap[item.sharedTaskId] = TaskPreview.from(task)
                 }
@@ -118,49 +102,27 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             _previews.value = previewMap
-            val outboxList = try {
-                client.outbox(baseUrl, token)
-            } catch (t: Throwable) {
-                _loading.value = false
-                return@launch
-            }
-            _outbox.value = outboxList
-
-            // Conjunto "vivo" de tareas compartidas (modelo viral): la
-            // colaboración sigue viva mientras haya al menos un participante
-            // distinto a mí en estado PENDING o ACCEPTED+sub_state activo
-            // (no UNLINKED). Para receptores miramos status PENDING/ACCEPTED
-            // y sub_state ≠ UNLINKED en mi propia bandeja; para owners miramos
-            // si hay recipients PENDING o ACCEPTED con sub_state activo.
-            val active = HashSet<String>()
-            for (item in remoteInbox) {
-                val activeStatus = item.status == SharedTaskInbox.STATUS_PENDING ||
-                    item.status == SharedTaskInbox.STATUS_ACCEPTED
-                val notUnlinked = item.subState != SharedTaskInbox.SUB_STATE_UNLINKED
-                if (activeStatus && notUnlinked) active.add(item.sharedTaskId)
-            }
-            for (item in outboxList) {
-                val anyActive = item.recipients.any { r ->
-                    r.status == "PENDING" ||
-                        (r.status == "ACCEPTED" && r.subState != "UNLINKED")
-                }
-                if (anyActive) active.add(item.sharedTaskId)
-            }
-            // Red de seguridad: si una tarea local sigue marcada como
-            // compartida pero el servidor ya no la confirma como activa
-            // (porque todos los demás se desvincularon o nunca aceptaron),
-            // limpia el vínculo para que el badge desaparezca y salga del
-            // listado de compartidas. Solo se ejecuta cuando inbox/outbox
-            // se obtuvieron con éxito; con falla de red conservamos el
-            // estado previo para evitar limpiar por un timeout transitorio.
-            val orphaned = repository.localSharedTaskIds(owner) - active
-            for (sid in orphaned) {
-                repository.clearSharedLinkage(owner, sid)
-            }
-            repository.setActiveSharedTaskIds(active)
+            _outbox.value = filterVisibleOutbox(sync.outbox)
             _loading.value = false
         }
     }
+
+    /**
+     * Una tarea aparece en "Enviadas" mientras siga "viva": al menos un
+     * destinatario con `status=PENDING` o (`status=ACCEPTED` y
+     * `subState!=UNLINKED`). Misma regla que el badge: si solo queda 1 copia,
+     * no se lista. El servidor sigue devolviendo todo (para vistas
+     * administrativas/futuras) y filtramos en presentación.
+     */
+    private fun filterVisibleOutbox(
+        list: List<CollaborationClient.OutboxItem>
+    ): List<CollaborationClient.OutboxItem> =
+        list.filter { item ->
+            item.recipients.any { r ->
+                r.status == "PENDING" ||
+                    (r.status == "ACCEPTED" && r.subState != "UNLINKED")
+            }
+        }
 
     private val _invitations =
         MutableLiveData<List<CollaborationClient.InboxItem>>(emptyList())
@@ -263,7 +225,7 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                 is CollaborationClient.ReminderResult.Error ->
                     _message.value = result.message ?: "No se pudo enviar el recordatorio"
             }
-            _outbox.value = client.outbox(baseUrl, token)
+            _outbox.value = filterVisibleOutbox(client.outbox(baseUrl, token))
             _loading.value = false
         }
     }
@@ -284,7 +246,7 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                 val baseUrl = session.serverBaseUrl ?: return@launch
                 val token = session.accessToken ?: return@launch
                 client.unlinkSharedTask(baseUrl, token, sharedTaskId)
-                _outbox.value = client.outbox(baseUrl, token)
+                _outbox.value = filterVisibleOutbox(client.outbox(baseUrl, token))
             }
         }
     }
@@ -347,7 +309,7 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                     0 -> "Te desvinculaste de la tarea compartida"
                     else -> "Te desvinculaste — $canceled invitación(es) pendiente(s) canceladas"
                 }
-                _outbox.value = client.outbox(baseUrl, token)
+                _outbox.value = filterVisibleOutbox(client.outbox(baseUrl, token))
             } else {
                 _message.value = "Sin conexión: se desvinculará al sincronizar"
             }

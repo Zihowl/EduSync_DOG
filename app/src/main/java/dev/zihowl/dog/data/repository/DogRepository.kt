@@ -21,6 +21,7 @@ import dev.zihowl.dog.data.model.SharedTaskParticipantCache
 import dev.zihowl.dog.data.model.Subject
 import dev.zihowl.dog.data.model.SyncQueueItem
 import dev.zihowl.dog.data.model.Task
+import dev.zihowl.dog.data.remote.CollaborationClient
 import dev.zihowl.dog.utils.Aes256Crypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -727,6 +728,98 @@ class DogRepository(
 
     fun setActiveSharedTaskIds(ids: Set<String>) {
         _activeSharedTaskIds.postValue(ids)
+    }
+
+    /**
+     * Añade un `sharedTaskId` al set activo de forma optimista (ej. justo
+     * después de un share exitoso) para que el badge "Compartida" aparezca al
+     * instante en la lista de tareas sin esperar al primer `refresh()` del
+     * servidor. Idempotente.
+     */
+    fun markSharedTaskActive(sharedTaskId: String) {
+        val current = _activeSharedTaskIds.value
+        if (current == null) {
+            _activeSharedTaskIds.postValue(setOf(sharedTaskId))
+        } else if (sharedTaskId !in current) {
+            _activeSharedTaskIds.postValue(current + sharedTaskId)
+        }
+    }
+
+    /**
+     * Resultado de una reconciliación con el servidor para tareas compartidas.
+     * Se devuelve al caller para que descifre previews y aplique filtros UI
+     * sin tener que volver a pedir inbox/outbox.
+     */
+    data class SharedSync(
+        val inbox: List<CollaborationClient.InboxItem>,
+        val outbox: List<CollaborationClient.OutboxItem>
+    )
+
+    /**
+     * Fuente de verdad para "qué tareas siguen vivas como compartidas": pide
+     * inbox+outbox al servidor, actualiza el inbox local, recalcula el set
+     * activo (`status=PENDING` o `status=ACCEPTED && subState!=UNLINKED`) y
+     * limpia el vínculo de las locales huérfanas. Devuelve `null` si falla la
+     * red para que el caller no toque la UI por un timeout transitorio.
+     */
+    suspend fun refreshSharedActiveSet(
+        baseUrl: String,
+        token: String,
+        owner: String
+    ): SharedSync? {
+        val client = CollaborationClient()
+        val remoteInbox = try {
+            client.inbox(baseUrl, token)
+        } catch (t: Throwable) {
+            return null
+        }
+        val outboxList = try {
+            client.outbox(baseUrl, token)
+        } catch (t: Throwable) {
+            return null
+        }
+        withContext(Dispatchers.IO) {
+            for (item in remoteInbox) {
+                sharedTaskDao.upsert(
+                    SharedTaskInbox(
+                        sharedTaskId = item.sharedTaskId,
+                        owner = owner,
+                        titlePreview = item.titlePreview,
+                        scope = item.scope,
+                        status = item.status,
+                        subState = item.subState,
+                        ownerUserId = item.ownerUserId,
+                        ownerUsername = item.ownerUsername,
+                        ownerFullName = item.ownerFullName,
+                        inviterUserId = item.inviterUserId.orEmpty(),
+                        inviterUsername = item.inviterUsername.orEmpty(),
+                        inviterFullName = item.inviterFullName.orEmpty(),
+                        ciphertext = item.ciphertext,
+                        encKey = item.encKey
+                    )
+                )
+            }
+        }
+        val active = HashSet<String>()
+        for (item in remoteInbox) {
+            val activeStatus = item.status == SharedTaskInbox.STATUS_PENDING ||
+                item.status == SharedTaskInbox.STATUS_ACCEPTED
+            val notUnlinked = item.subState != SharedTaskInbox.SUB_STATE_UNLINKED
+            if (activeStatus && notUnlinked) active.add(item.sharedTaskId)
+        }
+        for (item in outboxList) {
+            val anyActive = item.recipients.any { r ->
+                r.status == "PENDING" ||
+                    (r.status == "ACCEPTED" && r.subState != "UNLINKED")
+            }
+            if (anyActive) active.add(item.sharedTaskId)
+        }
+        val orphaned = localSharedTaskIds(owner) - active
+        for (sid in orphaned) {
+            clearSharedLinkage(owner, sid)
+        }
+        setActiveSharedTaskIds(active)
+        return SharedSync(remoteInbox, outboxList)
     }
 
     /** Ids de tareas compartidas ya conocidas localmente (para detectar nuevas). */

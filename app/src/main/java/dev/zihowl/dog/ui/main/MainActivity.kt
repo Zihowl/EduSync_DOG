@@ -311,6 +311,7 @@ class MainActivity : AppCompatActivity(),
             val ackIds = mutableListOf<String>()
             val owner = sessionManager.currentOwner()
             var latest = sessionManager.lastNotificationEventAt
+            var needsSharedReconcile = false
             events.forEach { e ->
                 if (!e.acked) {
                     val (title, body, type) = mapEventToInApp(e)
@@ -337,14 +338,23 @@ class MainActivity : AppCompatActivity(),
                                 repository.deleteSharedTask(sid)
                         }
                     }
+                    if (e.eventType in SHARED_RECONCILE_EVENTS) needsSharedReconcile = true
                     ackIds.add(e.id)
                 }
                 if (latest == null || e.createdAt > (latest ?: "")) latest = e.createdAt
             }
             if (ackIds.isNotEmpty()) client.ackNotificationEvents(baseUrl, accessToken, ackIds)
             sessionManager.lastNotificationEventAt = latest
+            // Red de seguridad sin FCM: si en el lote drenado había algún
+            // evento que cambia el estado "compartido", reconciliamos con el
+            // servidor para que el badge y el outbox queden frescos sin abrir
+            // la pestaña de Compartidas.
+            if (needsSharedReconcile) {
+                repository.refreshSharedActiveSet(baseUrl, accessToken, owner)
+            }
         }
     }
+
 
     private fun mapEventToInApp(
         e: dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent
@@ -579,6 +589,16 @@ class MainActivity : AppCompatActivity(),
         const val TAB_NOTES = 2
         const val TAB_SCHEDULE = 3
         private const val BACK_STACK_REMINDER_SETTINGS = "reminder_settings"
+
+        private val SHARED_RECONCILE_EVENTS = setOf(
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_ACCEPTED,
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_REJECTED,
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_COMPLETED,
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED,
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_INVITATION_CANCELED,
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_INVITATION_RESPONDED,
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_SHARED,
+        )
     }
 
     private fun setupSyncStatus() {
