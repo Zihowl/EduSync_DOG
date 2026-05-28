@@ -764,6 +764,33 @@ class DogRepository(
         withContext(Dispatchers.IO) { sharedTaskDao.deleteById(sharedTaskId) }
     }
 
+    /**
+     * Limpia el vínculo de colaboración cuando el usuario queda solo en la
+     * tarea compartida: la copia local pasa a tarea local pura (sin badge ni
+     * presencia en el listado de compartidas), preservando título/descr/estado
+     * congelados en el último estado sincronizado.
+     */
+    suspend fun clearSharedLinkage(owner: String, sharedTaskId: String) {
+        withContext(Dispatchers.IO) {
+            val local = taskDao.findBySharedTaskId(owner, sharedTaskId)
+            if (local != null && local.isShared()) {
+                val cleaned = local.copy(
+                    linkedSharedTaskId = null,
+                    sharedOutTaskId = null,
+                    sharedSubState = null,
+                    updatedAt = now()
+                )
+                taskDao.update(cleaned)
+                enqueueTask(cleaned, SyncQueueItem.OP_UPDATE)
+            }
+            sharedTaskDao.deleteById(sharedTaskId)
+        }
+        val current = _activeSharedTaskIds.value
+        if (current != null && sharedTaskId in current) {
+            _activeSharedTaskIds.postValue(current - sharedTaskId)
+        }
+    }
+
     suspend fun updateSharedTaskSubState(sharedTaskId: String, subState: String) {
         withContext(Dispatchers.IO) { sharedTaskDao.updateSubState(sharedTaskId, subState) }
     }

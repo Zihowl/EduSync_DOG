@@ -110,6 +110,23 @@ class ScheduleSyncWorker(
                         )
                     )
                 }
+                CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED -> {
+                    // Quedaste como único participante: limpia el vínculo
+                    // para que la tarea desaparezca del listado de
+                    // compartidas y pierda el badge, pero conserva la copia
+                    // local con su contenido congelado.
+                    repo.clearSharedLinkage(owner, sharedTaskId)
+                    repo.addNotification(
+                        Notification(
+                            owner = owner,
+                            title = "Tarea compartida sin compañeros",
+                            body = "Ya nadie más conserva una copia de: $title",
+                            type = Notification.TYPE_TASK_RESPONSE,
+                            subjectName = title,
+                            newValue = sharedTaskId
+                        )
+                    )
+                }
                 CollaborationClient.NotificationEvent.TYPE_TASK_ACCEPTED -> {
                     repo.addNotification(
                         Notification(

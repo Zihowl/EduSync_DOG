@@ -326,6 +326,17 @@ class MainActivity : AppCompatActivity(),
                             )
                         )
                     }
+                    val sid = e.sharedTaskId
+                    if (sid != null) {
+                        when (e.eventType) {
+                            dev.zihowl.dog.data.remote.CollaborationClient
+                                .NotificationEvent.TYPE_SHARED_TASK_ORPHANED ->
+                                repository.clearSharedLinkage(owner, sid)
+                            dev.zihowl.dog.data.remote.CollaborationClient
+                                .NotificationEvent.TYPE_INVITATION_CANCELED ->
+                                repository.deleteSharedTask(sid)
+                        }
+                    }
                     ackIds.add(e.id)
                 }
                 if (latest == null || e.createdAt > (latest ?: "")) latest = e.createdAt
@@ -357,6 +368,10 @@ class MainActivity : AppCompatActivity(),
                     dev.zihowl.dog.data.model.Notification.TYPE_REMINDER)
             dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_TASK_COMPLETED ->
                 Triple("Tarea completada", "$identity completó: $titlePreview",
+                    dev.zihowl.dog.data.model.Notification.TYPE_TASK_RESPONSE)
+            dev.zihowl.dog.data.remote.CollaborationClient.NotificationEvent.TYPE_SHARED_TASK_ORPHANED ->
+                Triple("Tarea compartida sin compañeros",
+                    "Ya nadie más conserva una copia de: $titlePreview",
                     dev.zihowl.dog.data.model.Notification.TYPE_TASK_RESPONSE)
             else -> Triple(null, "", "")
         }

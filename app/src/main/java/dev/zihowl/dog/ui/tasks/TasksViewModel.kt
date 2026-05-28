@@ -113,6 +113,21 @@ class TasksViewModel(private val repository: DogRepository) : ViewModel() {
         val selected = _selectedTasks.value ?: return
         viewModelScope.launch {
             selected.forEach { dev.zihowl.dog.notifications.TaskReminderScheduler.cancelForTask(context, it.id) }
+            // Borrar duro una copia compartida equivale a desvincularse: avisa
+            // al servidor para que el resto vea que ya no participo y, si
+            // quedo único, los demás reciban SHARED_TASK_ORPHANED.
+            val sharedIds = selected.mapNotNull { it.sharedTaskId() }
+            if (sharedIds.isNotEmpty()) {
+                val session = SessionManager(context)
+                val baseUrl = session.serverBaseUrl
+                val token = session.accessToken
+                if (!session.isGuestMode && !baseUrl.isNullOrBlank() && !token.isNullOrBlank()) {
+                    val client = CollaborationClient()
+                    for (sid in sharedIds) {
+                        runCatching { client.unlinkSharedTask(baseUrl, token, sid) }
+                    }
+                }
+            }
             repository.deleteTasks(selected.toList())
             finishSelectionMode()
             val count = selected.size

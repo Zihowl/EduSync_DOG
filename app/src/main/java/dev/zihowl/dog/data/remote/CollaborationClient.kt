@@ -138,6 +138,12 @@ class CollaborationClient(
             const val TYPE_TASK_INVITATION_RESPONDED = "TASK_INVITATION_RESPONDED"
             /** Modelo viral: la invitación se cancela por <2 activos. */
             const val TYPE_INVITATION_CANCELED = "INVITATION_CANCELED"
+            /**
+             * Modelo viral: el sobreviviente quedó solo. El cliente limpia el
+             * vínculo local para que el badge y el listado de compartidas se
+             * actualicen, conservando la tarea como local pura.
+             */
+            const val TYPE_SHARED_TASK_ORPHANED = "SHARED_TASK_ORPHANED"
         }
     }
 

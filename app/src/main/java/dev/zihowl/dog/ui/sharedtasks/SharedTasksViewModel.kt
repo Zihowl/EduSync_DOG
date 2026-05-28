@@ -68,7 +68,12 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
         _loading.value = true
         viewModelScope.launch {
             val known = repository.knownSharedTaskIds(owner)
-            val remoteInbox = client.inbox(baseUrl, token)
+            val remoteInbox = try {
+                client.inbox(baseUrl, token)
+            } catch (t: Throwable) {
+                _loading.value = false
+                return@launch
+            }
             val previewMap = HashMap<String, TaskPreview>(_previews.value.orEmpty())
             for (item in remoteInbox) {
                 repository.upsertSharedTask(
@@ -113,7 +118,12 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             _previews.value = previewMap
-            val outboxList = client.outbox(baseUrl, token)
+            val outboxList = try {
+                client.outbox(baseUrl, token)
+            } catch (t: Throwable) {
+                _loading.value = false
+                return@launch
+            }
             _outbox.value = outboxList
 
             // Conjunto "vivo" de tareas compartidas (modelo viral): la
@@ -136,7 +146,17 @@ class SharedTasksViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 if (anyActive) active.add(item.sharedTaskId)
             }
-            active.addAll(repository.localSharedTaskIds(owner))
+            // Red de seguridad: si una tarea local sigue marcada como
+            // compartida pero el servidor ya no la confirma como activa
+            // (porque todos los demás se desvincularon o nunca aceptaron),
+            // limpia el vínculo para que el badge desaparezca y salga del
+            // listado de compartidas. Solo se ejecuta cuando inbox/outbox
+            // se obtuvieron con éxito; con falla de red conservamos el
+            // estado previo para evitar limpiar por un timeout transitorio.
+            val orphaned = repository.localSharedTaskIds(owner) - active
+            for (sid in orphaned) {
+                repository.clearSharedLinkage(owner, sid)
+            }
             repository.setActiveSharedTaskIds(active)
             _loading.value = false
         }
