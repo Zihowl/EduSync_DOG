@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 /**
  * Pantalla para solicitar el restablecimiento de contraseña (RQF-APP-16).
  * Recibe el correo institucional y, si existe una cuenta, dispara el envío de
- * un código de verificación de 6 dígitos.
+ * un código de verificación de 8 dígitos.
  */
 class ForgotPasswordActivity : AppCompatActivity() {
 

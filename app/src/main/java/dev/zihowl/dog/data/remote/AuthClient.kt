@@ -162,7 +162,10 @@ class AuthClient(
     suspend fun verifyEmail(
         baseUrl: String,
         verificationToken: String,
-        code: String
+        code: String,
+        username: String,
+        password: String,
+        passwordConfirmation: String
     ): VerifyResult {
         val query = """
             mutation(${'$'}i: VerifyEmailInput!) {
@@ -174,7 +177,12 @@ class AuthClient(
         """.trimIndent()
         val variables = JSONObject().put(
             "i",
-            JSONObject().put("verificationToken", verificationToken).put("code", code)
+            JSONObject()
+                .put("verificationToken", verificationToken)
+                .put("code", code)
+                .put("username", username)
+                .put("password", password)
+                .put("passwordConfirmation", passwordConfirmation)
         )
         return runCatching { GraphQL.post(client, baseUrl, query, variables) }.fold(
             onSuccess = { resp ->
@@ -277,6 +285,7 @@ class AuthClient(
     suspend fun completePasswordReset(
         baseUrl: String,
         verificationToken: String,
+        code: String,
         newPassword: String,
         newPasswordConfirmation: String
     ): CompleteResetResult {
@@ -289,6 +298,7 @@ class AuthClient(
             "i",
             JSONObject()
                 .put("verificationToken", verificationToken)
+                .put("code", code)
                 .put("newPassword", newPassword)
                 .put("newPasswordConfirmation", newPasswordConfirmation)
         )
