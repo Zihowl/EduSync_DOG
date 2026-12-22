@@ -13,16 +13,29 @@ android {
         applicationId = "dev.zihowl.dog"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "2026.05.28-beta.0639"
+        versionCode = 2
+        versionName = "2026.12.22-beta.0404"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        val ksPath = System.getenv("DOG_KEYSTORE_PATH")
+        if (!ksPath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("DOG_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("DOG_KEY_ALIAS")
+                keyPassword = System.getenv("DOG_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

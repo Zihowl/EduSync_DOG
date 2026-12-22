@@ -141,17 +141,28 @@ class RegisterActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = authClient.register(baseUrl, email, username, password, confirm)
             setLoading(false)
-            handleResult(result, email)
+            handleResult(result, email, username, password, confirm)
         }
     }
 
-    private fun handleResult(result: AuthClient.RegisterResult, email: String) {
+    private fun handleResult(
+        result: AuthClient.RegisterResult,
+        email: String,
+        username: String,
+        password: String,
+        confirm: String
+    ) {
         when (result) {
             is AuthClient.RegisterResult.Success -> {
                 session.pendingVerificationToken = result.verificationToken
                 session.pendingVerificationExpiresAt = result.expiresAtEpochMs
                 session.pendingVerificationEmail = email
-                startActivity(Intent(this, VerifyEmailActivity::class.java))
+                val intent = Intent(this, VerifyEmailActivity::class.java).apply {
+                    putExtra(VerifyEmailActivity.EXTRA_USERNAME, username)
+                    putExtra(VerifyEmailActivity.EXTRA_PASSWORD, password)
+                    putExtra(VerifyEmailActivity.EXTRA_PASSWORD_CONFIRM, confirm)
+                }
+                startActivity(intent)
                 finish()
             }
             is AuthClient.RegisterResult.DomainNotAllowed ->

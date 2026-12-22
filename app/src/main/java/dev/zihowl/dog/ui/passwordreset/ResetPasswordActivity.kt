@@ -20,7 +20,7 @@ import java.util.Locale
 
 /**
  * Pantalla de restablecimiento de contraseña (RQF-APP-18 a RQF-APP-23).
- * Primero valida el código de 6 dígitos y solo entonces habilita el formulario
+ * Primero valida el código de 8 dígitos y solo entonces habilita el formulario
  * de nueva contraseña (RQF-APP-20).
  */
 class ResetPasswordActivity : AppCompatActivity() {
@@ -52,6 +52,13 @@ class ResetPasswordActivity : AppCompatActivity() {
         binding.subtitleText.text = getString(R.string.reset_password_subtitle, email)
         binding.verifyCodeButton.setOnClickListener { attemptVerifyCode(token) }
         binding.resetPasswordButton.setOnClickListener { attemptResetPassword(token) }
+        binding.changeEmailButton.setOnClickListener {
+            session.pendingResetToken = null
+            session.pendingResetExpiresAt = 0L
+            session.pendingResetEmail = null
+            startActivity(Intent(this, ForgotPasswordActivity::class.java))
+            finish()
+        }
 
         startExpirationCountdown(expiresAt - System.currentTimeMillis())
     }
@@ -66,7 +73,7 @@ class ResetPasswordActivity : AppCompatActivity() {
         binding.errorText.visibility = View.GONE
         binding.codeInputLayout.error = null
 
-        if (code.length != 6 || code.any { !it.isDigit() }) {
+        if (code.length != 8 || code.any { !it.isDigit() }) {
             binding.codeInputLayout.error = getString(R.string.error_verification_code_invalid)
             return
         }
@@ -132,10 +139,11 @@ class ResetPasswordActivity : AppCompatActivity() {
             return
         }
 
+        val code = binding.codeInput.text.toString().trim()
         setLoading(true)
         lifecycleScope.launch {
             val result =
-                authClient.completePasswordReset(baseUrl, token, newPassword, confirmation)
+                authClient.completePasswordReset(baseUrl, token, code, newPassword, confirmation)
             setLoading(false)
             handleCompleteResult(result)
         }

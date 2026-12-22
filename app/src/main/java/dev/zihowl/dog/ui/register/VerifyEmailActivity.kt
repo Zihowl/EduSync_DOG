@@ -24,6 +24,15 @@ class VerifyEmailActivity : AppCompatActivity() {
     private lateinit var session: SessionManager
     private val authClient = AuthClient()
     private var expirationTimer: CountDownTimer? = null
+    private var pendingUsername: String = ""
+    private var pendingPassword: String = ""
+    private var pendingPasswordConfirm: String = ""
+
+    companion object {
+        const val EXTRA_USERNAME = "extra_username"
+        const val EXTRA_PASSWORD = "extra_password"
+        const val EXTRA_PASSWORD_CONFIRM = "extra_password_confirm"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -33,11 +42,17 @@ class VerifyEmailActivity : AppCompatActivity() {
         binding.root.applySystemBarsPadding()
         session = SessionManager(this)
 
+        pendingUsername = intent.getStringExtra(EXTRA_USERNAME).orEmpty()
+        pendingPassword = intent.getStringExtra(EXTRA_PASSWORD).orEmpty()
+        pendingPasswordConfirm = intent.getStringExtra(EXTRA_PASSWORD_CONFIRM).orEmpty()
+
         val token = session.pendingVerificationToken
         val expiresAt = session.pendingVerificationExpiresAt
         val email = session.pendingVerificationEmail.orEmpty()
 
-        if (token.isNullOrBlank() || expiresAt <= System.currentTimeMillis()) {
+        if (token.isNullOrBlank() || expiresAt <= System.currentTimeMillis() ||
+            pendingUsername.isBlank() || pendingPassword.isBlank()
+        ) {
             startActivity(Intent(this, RegisterActivity::class.java))
             finish()
             return
@@ -45,6 +60,13 @@ class VerifyEmailActivity : AppCompatActivity() {
 
         binding.subtitleText.text = getString(R.string.verify_email_subtitle, email)
         binding.verifyButton.setOnClickListener { attemptVerify(token) }
+        binding.changeEmailButton.setOnClickListener {
+            session.pendingVerificationToken = null
+            session.pendingVerificationExpiresAt = 0L
+            session.pendingVerificationEmail = null
+            startActivity(Intent(this, RegisterActivity::class.java))
+            finish()
+        }
 
         startExpirationCountdown(expiresAt - System.currentTimeMillis())
     }
@@ -59,7 +81,7 @@ class VerifyEmailActivity : AppCompatActivity() {
         binding.errorText.visibility = View.GONE
         binding.codeInputLayout.error = null
 
-        if (code.length != 6 || code.any { !it.isDigit() }) {
+        if (code.length != 8 || code.any { !it.isDigit() }) {
             binding.codeInputLayout.error = getString(R.string.error_verification_code_invalid)
             return
         }
@@ -72,7 +94,14 @@ class VerifyEmailActivity : AppCompatActivity() {
 
         setLoading(true)
         lifecycleScope.launch {
-            val result = authClient.verifyEmail(baseUrl, token, code)
+            val result = authClient.verifyEmail(
+                baseUrl,
+                token,
+                code,
+                pendingUsername,
+                pendingPassword,
+                pendingPasswordConfirm
+            )
             setLoading(false)
             handleResult(result)
         }
